@@ -1,20 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../core/money.dart';
 import '../../core/permissions.dart';
 import '../../core/plans.dart';
+import '../../data/qris_service.dart';
 import '../../data/sakurupiah_service.dart';
+import 'qris_payment.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
 /// Subscription plans with visible usage counters and plan-limit
-/// enforcement. Upgrade flow: choose a plan, request a payment
-/// link from the server, open it, record a pending subscription,
-/// and activate only after the owner confirms payment outside
-/// the app with an Owner or Manager PIN. No fake success is ever
-/// shown: until activation, the old plan stays active.
+/// enforcement. Upgrade flow: choose a plan, show a dynamic QRIS
+/// code for the plan price, record a pending subscription when the
+/// user confirms payment, and activate only after the owner
+/// confirms payment outside the app with an Owner or Manager PIN.
+/// When the QRIS service is unavailable, choosing a plan records
+/// it as pending right away so the owner can still activate it
+/// with a PIN. No fake success is ever shown: until activation,
+/// the old plan stays active.
 class SubscriptionPage extends ConsumerStatefulWidget {
   const SubscriptionPage({super.key});
   @override
@@ -28,25 +32,57 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
     if (plan == PlanId.free) return;
     setState(() => _busy = true);
     try {
-      final result = await SakuRupiahService().createSubscription(plan);
-      await ref
-          .read(posProvider)
-          .recordPendingSubscription(plan, result.reference);
-      ref.read(refreshProvider.notifier).state++;
-      final url = result.paymentUrl;
-      if (url != null && url.isNotEmpty) {
-        await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      final qr = await QrisService().createQris(plan);
+      if (!mounted) return;
+      final paid = await showQrisPaymentDialog(
+        context,
+        plan: plan,
+        qris: qr.qris,
+        amount: qr.amount,
+        reference: qr.reference,
+      );
+      if (paid != true || !mounted) return;
+      try {
+        await ref
+            .read(posProvider)
+            .recordPendingSubscription(plan, qr.reference);
+        ref.read(refreshProvider.notifier).state++;
         if (mounted) {
           showPlainMessage(
             context,
-            'Tautan pembayaran dibuka. Setelah pembayaran selesai, kembali ke halaman ini dan minta pemilik mengaktifkan paket dengan PIN.',
+            'Pembayaran dicatat sebagai tertunda. Minta pemilik mengaktifkan paket ${planName(plan)} dengan PIN setelah pembayaran dikonfirmasi.',
           );
         }
-      } else if (mounted) {
-        showPlainMessage(
-          context,
-          'Pembayaran dicatat sebagai tertunda. Minta pemilik mengaktifkan paket dengan PIN setelah pembayaran dikonfirmasi.',
-        );
+      } catch (_) {
+        if (mounted) {
+          showPlainMessage(
+            context,
+            'Pembayaran tidak bisa dicatat. Periksa koneksi internet, lalu coba lagi.',
+          );
+        }
+      }
+    } on PaymentServiceUnavailable {
+      // The payment link cannot be created, so record the plan as
+      // pending instead of dead-ending. The owner receives the
+      // payment outside the app and activates the plan with a PIN
+      // from the pending card below. The old plan stays active
+      // until then; nothing is shown as paid.
+      try {
+        await ref.read(posProvider).recordPendingSubscription(plan, null);
+        ref.read(refreshProvider.notifier).state++;
+        if (mounted) {
+          showPlainMessage(
+            context,
+            'Tautan pembayaran otomatis belum tersedia. Paket ${planName(plan)} dicatat sebagai tertunda. Terima pembayaran di luar aplikasi, lalu minta pemilik mengaktifkan paket dengan PIN di halaman ini.',
+          );
+        }
+      } catch (_) {
+        if (mounted) {
+          showPlainMessage(
+            context,
+            'Layanan pembayaran belum siap dan paket tidak bisa dicatat. Periksa koneksi internet, lalu coba lagi.',
+          );
+        }
       }
     } catch (e) {
       if (mounted) showPlainMessage(context, e);
