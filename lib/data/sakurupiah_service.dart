@@ -13,7 +13,7 @@ class SakuRupiahService {
   createSubscription(PlanId plan) async {
     if (!supabaseConfigured) {
       throw Exception(
-        'Supabase belum terkonfigurasi di build ini. Owner harus mengisi GitHub Secrets SUPABASE_URL dan SUPABASE_ANON_KEY, lalu deploy Edge Function SakuRupiah. Lihat docs/sakurupiah-setup.md.',
+        'Supabase belum terkonfigurasi di build ini. Owner harus mengisi GitHub Secrets SUPABASE_URL dan SUPABASE_ANON_KEY, lalu deploy fungsi pembayaran langganan.',
       );
     }
     final limits = planLimits[plan]!;
@@ -36,7 +36,7 @@ class SakuRupiahService {
         .timeout(const Duration(seconds: 30));
     if (res.statusCode == 404 || res.statusCode == 501) {
       throw Exception(
-        'Edge Function SakuRupiah belum ter-deploy atau belum dikonfigurasi. Owner harus deploy supabase/functions/sakurupiah-create-subscription dan set secret SAKURUPIAH_API_ID dan SAKURUPIAH_API_KEY di Supabase.',
+        'Fungsi pembayaran langganan belum ter-deploy atau belum dikonfigurasi. Owner harus deploy fungsi langganan dan set secret pembayaran di Supabase.',
       );
     }
     if (res.statusCode < 200 || res.statusCode >= 300) {

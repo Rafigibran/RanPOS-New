@@ -154,14 +154,12 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
                             width: double.infinity,
                             child: ElevatedButton(
                               onPressed: _busy ? null : () => _upgrade(plan),
-                              child: Text(
-                                'Upgrade ke ${planName(plan)} via SakuRupiah',
-                              ),
+                              child: Text('Upgrade ke ${planName(plan)}'),
                             ),
                           ),
                         if (plan != PlanId.free)
                           const Text(
-                            'Pembayaran diproses oleh Edge Function SakuRupiah di Supabase. Bila fungsi belum ter-deploy, tombol menampilkan langkah setup owner, bukan sukses palsu.',
+                            'Pembayaran diproses secara aman lewat server. Bila layanan belum siap, tombol menampilkan langkah setup owner, bukan sukses palsu.',
                             style: TextStyle(
                               color: RanTheme.muted,
                               fontSize: 12,
