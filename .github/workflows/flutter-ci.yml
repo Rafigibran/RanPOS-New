@@ -6,14 +6,17 @@
 # owner creates .github/workflows/flutter-ci.yml in the GitHub web UI
 # by pasting this exact file. After that, Actions runs on push.
 #
-# Supabase is optional: SUPABASE_URL and SUPABASE_ANON_KEY come from
+# Supabase is required: SUPABASE_URL and SUPABASE_ANON_KEY come from
 # repository Secrets. When they are empty the build still succeeds
-# and the app runs fully offline. Never put real keys in this file.
+# but the app shows only the setup screen and saves nothing.
+# Never put real keys in this file.
 #
 # After the workflow runs, download the APK from the run's Artifacts
-# section (ranpos-apk). The APK is debug-signed by Flutter's default
-# template config: fine for sideload testing, NOT for Play Store
-# release (that needs a real keystore, see README).
+# section (ranpos-apk). The APK is signed with the owner's fixed
+# release key when the ANDROID_KEYSTORE_BASE64 secret is set (see
+# docs/signing-setup.md). Without that secret the step is skipped
+# and the APK is debug-signed, as before: it installs fresh but
+# cannot update an APK signed with a different key.
 name: Flutter CI
 
 on:
@@ -74,6 +77,27 @@ jobs:
 
       - name: Tests
         run: flutter test
+
+      - name: Restore release signing key
+        # Runs only when the owner filled the keystore secret. The
+        # values are passed through the environment and written
+        # straight to files; nothing is ever printed to the log.
+        # When the secret is empty this step is skipped silently
+        # and the build keeps its previous debug signing.
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release.keystore
+          {
+            printf 'storeFile=%s\n' 'release.keystore'
+            printf 'storePassword=%s\n' "$ANDROID_KEYSTORE_PASSWORD"
+            printf 'keyAlias=%s\n' "$ANDROID_KEY_ALIAS"
+            printf 'keyPassword=%s\n' "$ANDROID_KEY_PASSWORD"
+          } > android/key.properties
 
       - name: Build APK (release)
         env:
