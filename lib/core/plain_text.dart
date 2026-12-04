@@ -32,6 +32,11 @@ String _clean(String raw) {
       lower.contains('pin salah') ||
       lower.contains('kata sandi salah') ||
       lower.contains('pembayaran gagal') ||
+      lower.contains('sudah terdaftar') ||
+      lower.contains('belum dikonfirmasi') ||
+      lower.contains('kotak masuk') ||
+      lower.contains('data pemilik belum ada') ||
+      lower.contains('akun lama') ||
       lower.contains('coba lagi')) {
     return text;
   }

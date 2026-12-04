@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/auth_logic.dart';
 import '../../core/permissions.dart';
 import '../../core/plain_text.dart';
@@ -21,6 +22,11 @@ class LoginPage extends ConsumerStatefulWidget {
 class _LoginPageState extends ConsumerState<LoginPage> {
   bool _loadingStaff = true;
   bool _hasStaff = false;
+  bool _ownerKnown = false;
+  bool _forceSignIn = false;
+  bool _forceSetup = false;
+  bool _needsConfirmation = false;
+  bool _staffRowMissing = false;
   String? _loadError;
   bool _usePin = false;
   bool _busy = false;
@@ -40,11 +46,27 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 
   Future<void> _load() async {
+    // Whether an owner account exists can only be read after
+    // sign-in, because the staff table is only visible to a
+    // signed-in account. Without a session the check returns
+    // empty even when the account exists, so the setup screen
+    // must always offer a way into the sign-in form. A small
+    // on-device flag remembers that an owner was created or
+    // signed in before, so returning users land on sign-in
+    // instead of setup after signing out. It holds no business
+    // data and never decides access by itself.
+    bool ownerKnown = false;
+    try {
+      ownerKnown =
+          (await SharedPreferences.getInstance()).getBool('ranpos_has_owner') ??
+          false;
+    } catch (_) {}
     try {
       final has = await AuthService().hasAnyStaff;
       if (mounted) {
         setState(() {
           _hasStaff = has;
+          _ownerKnown = ownerKnown;
           _loadError = null;
           _loadingStaff = false;
         });
@@ -54,11 +76,31 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       // show one plain message with a retry instead of the login form.
       if (mounted) {
         setState(() {
+          _ownerKnown = ownerKnown;
           _loadError = cleanUserMessage(e);
           _loadingStaff = false;
         });
       }
     }
+  }
+
+  Future<void> _markOwnerKnown() async {
+    try {
+      await (await SharedPreferences.getInstance()).setBool(
+        'ranpos_has_owner',
+        true,
+      );
+    } catch (_) {}
+  }
+
+  /// Sign-in form when the user asked for it, the app is locked,
+  /// a session is active with staff, or an owner was seen before.
+  /// The setup form shows only on first use, or when the user
+  /// explicitly asks to create or recover the owner account.
+  bool get _showSignIn {
+    if (widget.locked) return true;
+    if (_forceSetup) return false;
+    return _forceSignIn || _hasStaff || _ownerKnown;
   }
 
   void _setSession(Map<String, dynamic> staff) {
@@ -86,9 +128,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     setState(() {
       _busy = true;
       _error = null;
+      _needsConfirmation = false;
     });
     try {
-      final staff = await AuthService().ensureOwner(
+      final result = await AuthService().ensureOwner(
         name: _name.text.trim(),
         email: _email.text.trim(),
         password: _password.text,
@@ -106,9 +149,26 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         'phone': '',
         'service_percent': 0,
       });
-      _setSession(staff);
+      await _markOwnerKnown();
+      _setSession(result.staff);
+      if (result.recovered && mounted) {
+        showPlainMessage(context, 'Akun lama dipakai lagi. Kamu sudah masuk.');
+      }
     } catch (e) {
-      if (mounted) setState(() => _error = cleanUserMessage(e));
+      if (mounted) {
+        setState(() {
+          _error = cleanUserMessage(e);
+          if (e is AuthFailure) {
+            _needsConfirmation = e.kind == AuthFailureKind.emailNotConfirmed;
+            // A recovery path that ends at sign-in must not trap
+            // the user on the setup form with a dead-end error.
+            if (e.kind == AuthFailureKind.alreadyRegistered) {
+              _forceSignIn = true;
+              _forceSetup = false;
+            }
+          }
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -122,13 +182,45 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     setState(() {
       _busy = true;
       _error = null;
+      _needsConfirmation = false;
+      _staffRowMissing = false;
     });
     try {
       final staff = await AuthService().signInWithEmail(
         _email.text.trim(),
         _password.text,
       );
+      await _markOwnerKnown();
       _setSession(staff);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = cleanUserMessage(e);
+          if (e is AuthFailure) {
+            _needsConfirmation = e.kind == AuthFailureKind.emailNotConfirmed;
+            _staffRowMissing = e.kind == AuthFailureKind.staffRowMissing;
+          }
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _resendConfirmation() async {
+    if (_email.text.trim().isEmpty) {
+      setState(() => _error = 'Isi email dulu.');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await AuthService().resendConfirmationEmail(_email.text.trim());
+      if (mounted) {
+        showPlainMessage(
+          context,
+          'Email konfirmasi dikirim ulang. Periksa kotak masuk email kamu.',
+        );
+      }
     } catch (e) {
       if (mounted) setState(() => _error = cleanUserMessage(e));
     } finally {
@@ -251,7 +343,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         ),
       );
     }
-    if (!_hasStaff) return _setupScaffold();
+    if (!_showSignIn) return _setupScaffold();
     return Scaffold(
       appBar: AppBar(title: const Text('Masuk')),
       body: SingleChildScrollView(
@@ -323,6 +415,47 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               ),
             ),
             const SizedBox(height: 12),
+            if (_needsConfirmation) ...[
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: _busy ? null : _resendConfirmation,
+                  child: const Text('Kirim ulang email konfirmasi'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Sudah konfirmasi dari email? Tekan Masuk lagi.',
+                style: TextStyle(color: RanTheme.muted, fontSize: 12),
+              ),
+            ],
+            if (_staffRowMissing) ...[
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: _busy
+                      ? null
+                      : () => setState(() {
+                          _forceSetup = true;
+                          _forceSignIn = false;
+                          _error = null;
+                          _staffRowMissing = false;
+                        }),
+                  child: const Text('Pulihkan akun pemilik'),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+            TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => setState(() {
+                      _forceSetup = true;
+                      _forceSignIn = false;
+                      _error = null;
+                    }),
+              child: const Text('Buat atau pulihkan akun pemilik'),
+            ),
             const Text(
               'Akun terkunci selama 5 menit setelah 5 kali gagal. Bila lupa PIN atau kata sandi, hubungi pemilik usaha.',
               style: TextStyle(color: RanTheme.muted, fontSize: 12),
@@ -454,6 +587,38 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               ),
             ),
             const SizedBox(height: 12),
+            if (_needsConfirmation) ...[
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: _busy ? null : _resendConfirmation,
+                  child: const Text('Kirim ulang email konfirmasi'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: _busy ? null : _setupOwner,
+                  child: const Text('Saya sudah konfirmasi, lanjutkan'),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+            Center(
+              child: TextButton(
+                onPressed: _busy
+                    ? null
+                    : () => setState(() {
+                        _forceSignIn = true;
+                        _forceSetup = false;
+                        _error = null;
+                        _needsConfirmation = false;
+                      }),
+                child: const Text('Sudah punya akun? Masuk'),
+              ),
+            ),
+            const SizedBox(height: 4),
             const Text(
               'Kata sandi dan PIN hanya tersimpan dalam bentuk yang tidak bisa dibaca langsung. Jangan berikan PIN kamu ke orang lain.',
               style: TextStyle(color: RanTheme.muted, fontSize: 12),

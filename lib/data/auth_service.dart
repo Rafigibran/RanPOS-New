@@ -1,3 +1,5 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../core/auth_logic.dart';
 import '../core/permissions.dart';
 import 'store.dart';
@@ -8,6 +10,21 @@ import 'supabase_config.dart';
 /// Staff PIN works only after an email session exists. No
 /// password or PIN is ever stored as plain text. Failed attempts
 /// lock the account for five minutes after five failures.
+/// What [AuthService.ensureOwner] produced. [recovered] is true
+/// when the email was already registered and the existing account
+/// was used again, either because its staff row already existed
+/// or because a missing staff row was created for it.
+class EnsureOwnerResult {
+  final Map<String, dynamic> staff;
+  final bool recovered;
+  final bool createdStaffRow;
+  const EnsureOwnerResult({
+    required this.staff,
+    this.recovered = false,
+    this.createdStaffRow = false,
+  });
+}
+
 class AuthService {
   final DataStore _store;
 
@@ -75,54 +92,115 @@ class AuthService {
     });
   }
 
-  Future<Map<String, dynamic>> ensureOwner({
+  /// Creates the owner account, or recovers it when the email is
+  /// already registered. The staff table can only be read by a
+  /// signed-in account, so an existing owner is invisible before
+  /// sign-in: the old code read an empty table, showed the setup
+  /// screen, and then failed sign-up with "try another email".
+  /// Here sign-up is only the first attempt. When the email is
+  /// already registered, the same email and password are used to
+  /// sign in instead. If the staff row exists, it is returned.
+  /// If the account exists but its staff row was never created
+  /// (an earlier setup stopped half way), the row is created for
+  /// the signed-in account and the user is let in. Nothing is
+  /// ever claimed to be created before a session and a staff
+  /// row really exist.
+  Future<EnsureOwnerResult> ensureOwner({
     required String name,
     required String email,
     required String password,
     required String pin,
     required String businessName,
   }) async {
-    if ((await _staff()).isNotEmpty) {
-      throw Exception('Akun pemilik sudah ada. Masuk dengan akun itu.');
-    }
     if (!isValidPassword(password)) {
-      throw Exception('Kata sandi minimal 6 karakter.');
+      throw const AuthFailure(
+        AuthFailureKind.unknown,
+        'Kata sandi minimal 6 karakter.',
+      );
     }
     if (!isValidPin(pin)) {
-      throw Exception('PIN harus 4 sampai 6 angka.');
+      throw const AuthFailure(
+        AuthFailureKind.unknown,
+        'PIN harus 4 sampai 6 angka.',
+      );
     }
+    final trimmedEmail = email.trim();
     final client = SupabaseConfig.client;
     if (client == null) {
-      throw Exception('Akun belum siap. Coba lagi nanti.');
-    }
-    try {
-      await client.auth.signUp(email: email.trim(), password: password);
-    } catch (_) {
-      throw Exception(
-        'Email atau kata sandi tidak bisa dipakai. Coba email lain.',
+      throw const AuthFailure(
+        AuthFailureKind.unknown,
+        'Akun belum siap. Coba lagi nanti.',
       );
+    }
+    final signedInEmail = client.auth.currentUser?.email?.toLowerCase();
+    var alreadyRegistered = signedInEmail == trimmedEmail.toLowerCase();
+    if (!alreadyRegistered) {
+      // A session for a different email must not leak into this
+      // setup: sign out first so the new account owns its rows.
+      if (client.auth.currentUser != null) {
+        try {
+          await client.auth.signOut();
+        } catch (_) {}
+      }
+      try {
+        await client.auth.signUp(email: trimmedEmail, password: password);
+      } catch (e) {
+        final kind = classifyAuthFailure(e.toString());
+        if (kind == AuthFailureKind.alreadyRegistered) {
+          alreadyRegistered = true;
+        } else if (kind == AuthFailureKind.emailNotConfirmed) {
+          throw AuthFailure(
+            kind,
+            authFailureMessage(kind),
+            canResendConfirmation: true,
+          );
+        } else {
+          throw AuthFailure(kind, authFailureMessage(kind));
+        }
+      }
     }
     if (client.auth.currentUser == null) {
       try {
         await client.auth.signInWithPassword(
-          email: email.trim(),
+          email: trimmedEmail,
           password: password,
         );
-      } catch (_) {
-        throw Exception('Akun tidak bisa dibuat. Coba lagi nanti.');
+      } catch (e) {
+        final kind = classifyAuthFailure(e.toString());
+        if (kind == AuthFailureKind.emailNotConfirmed) {
+          throw AuthFailure(
+            kind,
+            authFailureMessage(kind),
+            canResendConfirmation: true,
+          );
+        }
+        if (kind == AuthFailureKind.invalidCredentials) {
+          throw const AuthFailure(
+            AuthFailureKind.invalidCredentials,
+            'Kata sandi salah untuk email ini. Periksa kata sandi, lalu coba lagi.',
+          );
+        }
+        throw AuthFailure(kind, authFailureMessage(kind));
       }
     }
     if (client.auth.currentUser == null) {
-      throw Exception('Akun tidak bisa dibuat. Coba lagi nanti.');
+      throw const AuthFailure(
+        AuthFailureKind.unknown,
+        'Akun tidak bisa dibuat. Coba lagi nanti.',
+      );
+    }
+    final existing = await _staffByEmail(trimmedEmail);
+    if (existing != null) {
+      return EnsureOwnerResult(staff: existing, recovered: true);
     }
     final id = newId();
     final row = {
       'id': id,
       'name': name.trim(),
-      'email': email.trim(),
+      'email': trimmedEmail,
       'role': 'owner',
       'pin_hash': hashCredentialHex(pin.trim(), id),
-      'password_hash': hashCredentialHex(password, email.trim().toLowerCase()),
+      'password_hash': hashCredentialHex(password, trimmedEmail.toLowerCase()),
       'outlet_id': null,
       'is_active': 1,
       'last_login_at': null,
@@ -132,7 +210,11 @@ class AuthService {
     };
     await _store.insert('staff_users', row);
     await _logActivity(name.trim(), 'Owner', 'Buat akun pemilik', '');
-    return row;
+    return EnsureOwnerResult(
+      staff: row,
+      recovered: alreadyRegistered,
+      createdStaffRow: alreadyRegistered,
+    );
   }
 
   Future<Map<String, dynamic>> signInWithEmail(
@@ -142,25 +224,41 @@ class AuthService {
     final trimmedEmail = email.trim();
     final client = SupabaseConfig.client;
     if (client == null) {
-      throw Exception('Email atau kata sandi salah.');
+      throw const AuthFailure(
+        AuthFailureKind.unknown,
+        'Email atau kata sandi salah.',
+      );
     }
     try {
       await client.auth.signInWithPassword(
         email: trimmedEmail,
         password: password,
       );
-    } catch (_) {
+    } catch (e) {
+      final kind = classifyAuthFailure(e.toString());
       try {
         await _recordLoginAttempt(identifier: trimmedEmail, success: false);
       } catch (_) {}
-      throw Exception('Email atau kata sandi salah.');
+      throw AuthFailure(
+        kind,
+        authFailureMessage(kind),
+        canResendConfirmation: kind == AuthFailureKind.emailNotConfirmed,
+      );
     }
     final local = await _staffByEmail(trimmedEmail);
     if (local == null) {
+      // The email account signed in, but no staff row exists for
+      // it. This is the orphan case: the owner must recover it
+      // through the setup form with the same email and password,
+      // which creates the missing row. Never pretend the login
+      // failed because of a wrong password.
       try {
         await _recordLoginAttempt(identifier: trimmedEmail, success: false);
       } catch (_) {}
-      throw Exception('Email atau kata sandi salah.');
+      throw const AuthFailure(
+        AuthFailureKind.staffRowMissing,
+        'Akun email kamu sudah masuk, tetapi data pemilik belum ada. Isi form buat akun pemilik dengan email dan kata sandi yang sama untuk memulihkannya.',
+      );
     }
     return _checkCredential(
       local,
@@ -168,6 +266,25 @@ class AuthService {
       'password_hash',
       trimmedEmail,
     );
+  }
+
+  /// Sends another signup confirmation email. Only offered when
+  /// a sign-in or sign-up actually reported an unconfirmed email.
+  Future<void> resendConfirmationEmail(String email) async {
+    final trimmedEmail = email.trim();
+    final client = SupabaseConfig.client;
+    if (client == null) {
+      throw const AuthFailure(
+        AuthFailureKind.unknown,
+        'Terjadi kesalahan. Coba lagi nanti.',
+      );
+    }
+    try {
+      await client.auth.resend(email: trimmedEmail, type: OtpType.signup);
+    } catch (e) {
+      final kind = classifyAuthFailure(e.toString());
+      throw AuthFailure(kind, authFailureMessage(kind));
+    }
   }
 
   Future<Map<String, dynamic>> signInWithPin(String pin) async {

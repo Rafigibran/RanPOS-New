@@ -1,4 +1,4 @@
-# Checklist owner, RanPOS v1.3.0
+# Checklist owner, RanPOS v1.3.1
 
 Semua data tersimpan langsung di database milik owner. Tidak
 ada lagi penyimpanan data usaha di HP, tidak ada antrean
@@ -20,6 +20,14 @@ hanya diisi lewat Secrets oleh owner.
    Setiap tabel usaha punya `owner_id` dan RLS aktif di semua
    tabel, termasuk tabel anak.
 3. Aktifkan Auth email/password di project bila belum aktif.
+   Periksa juga pengaturan konfirmasi email, karena perilaku
+   konfirmasi ditentukan pengaturan project ini, bukan oleh
+   kode aplikasi: di Dashboard, buka Authentication, Providers,
+   Email, dan lihat "Confirm email". Bila aktif, akun baru
+   harus menekan tautan di emailnya sebelum bisa masuk, dan
+   aplikasi menampilkan pesan periksa kotak masuk beserta
+   tombol kirim ulang email konfirmasi. Bila nonaktif, akun
+   baru bisa langsung masuk setelah dibuat.
 4. Uji dengan dua akun: masuk dengan akun pertama, buat satu
    produk, lalu masuk dengan akun kedua dan pastikan produk
    itu tidak terlihat. RLS belum terverifikasi live sampai
@@ -72,6 +80,36 @@ lalu push commit apapun atau jalankan workflow manual. Unduh
    pengguna tersedia dari menu atas.
 7. Riwayat masuk dan riwayat aktivitas penting bisa dibuka
    Owner dari layar Riwayat Aktivitas.
+
+### Akun sudah ada: masuk dan pulihkan
+
+Bila email sudah terdaftar di Auth tetapi aplikasi menampilkan
+layar buat akun pemilik (ini terjadi bila pembuatan sebelumnya
+berhenti di tengah jalan, atau bila aplikasi dibuka tanpa sesi
+dan tabel karyawan belum bisa dibaca), jangan buat email baru:
+
+1. Di layar buat akun pemilik, tekan "Sudah punya akun?
+   Masuk". Email yang sudah diketik ikut terbawa ke form masuk.
+2. Masuk dengan email dan kata sandi yang sama. Bila baris
+   karyawan untuk email itu ada, kamu langsung masuk. Bila
+   barisnya hilang, aplikasi memakai akun lama itu dan membuat
+   ulang baris pemiliknya dari nama dan PIN yang diisi di form
+   buat akun, lalu menampilkan pesan akun lama dipakai lagi.
+   Untuk pulih dengan cara ini, isi form buat akun dengan
+   email dan kata sandi yang sama, lalu tekan "Buat akun dan
+   mulai": aplikasi akan masuk dengan akun lama, bukan
+   membuat akun kedua.
+3. Bila kata sandi salah, aplikasi menampilkannya dengan jelas
+   dan tidak menyuruh coba email lain. Pakai "Lupa kata sandi"
+   atau masukkan kata sandi yang benar.
+4. Bila email belum dikonfirmasi, buka email konfirmasi dari
+   kotak masuk, lalu tekan "Saya sudah konfirmasi, lanjutkan"
+   di aplikasi. Tombol "Kirim ulang email konfirmasi" tersedia
+   di layar yang sama bila email konfirmasi tidak sampai.
+5. Bila sesi masih aktif saat aplikasi dibuka, layar buat akun
+   tidak ditampilkan: aplikasi langsung ke form masuk atau
+   PIN. Form masuk selalu bisa dicapai dari layar buat akun
+   dan setelah keluar.
 
 ## 5. Langganan dan aktivasi paket
 
