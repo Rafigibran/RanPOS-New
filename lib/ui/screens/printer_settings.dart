@@ -149,8 +149,8 @@ class _PrinterSettingsPageState extends ConsumerState<PrinterSettingsPage> {
                                 ),
                                 Text(
                                   p.mac,
-                                  style: const TextStyle(
-                                    color: RanTheme.muted,
+                                  style: TextStyle(
+                                    color: RanTheme.mutedOf(context),
                                     fontSize: 12,
                                   ),
                                 ),
@@ -187,9 +187,12 @@ class _PrinterSettingsPageState extends ConsumerState<PrinterSettingsPage> {
                   child: const Text('Putuskan printer'),
                 ),
                 const SizedBox(height: 12),
-                const Text(
+                Text(
                   'Cetak Bluetooth belum diuji di HP. Sebelum dipakai untuk pelanggan, cetak satu struk percobaan dari halaman Pesanan dan periksa hasilnya.',
-                  style: TextStyle(color: RanTheme.muted, fontSize: 12),
+                  style: TextStyle(
+                    color: RanTheme.mutedOf(context),
+                    fontSize: 12,
+                  ),
                 ),
               ],
             ),

@@ -207,9 +207,12 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
                   ),
                   const SizedBox(height: 8),
                 ] else
-                  const Text(
+                  Text(
                     'Harga modal hanya terlihat untuk Owner dan Manager.',
-                    style: TextStyle(color: RanTheme.muted, fontSize: 12),
+                    style: TextStyle(
+                      color: RanTheme.mutedOf(context),
+                      fontSize: 12,
+                    ),
                   ),
                 const SizedBox(height: 8),
                 Row(
@@ -288,9 +291,12 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
                   ],
                 ),
                 const SizedBox(height: 4),
-                const Text(
+                Text(
                   'Bila jumlah beli mencapai jumlah minimum, harga tier dipakai di kasir.',
-                  style: TextStyle(color: RanTheme.muted, fontSize: 12),
+                  style: TextStyle(
+                    color: RanTheme.mutedOf(context),
+                    fontSize: 12,
+                  ),
                 ),
                 DropdownButtonFormField<String?>(
                   initialValue: catId,
@@ -425,9 +431,12 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text(
+                Text(
                   'Setiap porsi yang terjual mengurangi stok bahan di bawah ini. Bila tidak ada bahan, resep kosong dan stok produk sendiri yang berkurang.',
-                  style: TextStyle(color: RanTheme.muted, fontSize: 12),
+                  style: TextStyle(
+                    color: RanTheme.mutedOf(context),
+                    fontSize: 12,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 for (var i = 0; i < rows.length; i++)
@@ -516,9 +525,12 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'Tempel isi file CSV dengan kolom: nama, sku, barcode, kategori, harga, modal, stok, satuan, merek. Baris pertama boleh judul kolom.',
-                style: TextStyle(color: RanTheme.muted, fontSize: 12),
+                style: TextStyle(
+                  color: RanTheme.mutedOf(context),
+                  fontSize: 12,
+                ),
               ),
               const SizedBox(height: 8),
               TextField(
@@ -727,7 +739,7 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
                         labelStyle: TextStyle(
                           color: _catId == null
                               ? Colors.white
-                              : RanTheme.accentDark,
+                              : RanTheme.inkOf(context),
                         ),
                         onSelected: (_) => setState(() => _catId = null),
                       ),
@@ -742,7 +754,7 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
                           labelStyle: TextStyle(
                             color: _catId == c['id']
                                 ? Colors.white
-                                : RanTheme.accentDark,
+                                : RanTheme.inkOf(context),
                           ),
                           onSelected: (_) =>
                               setState(() => _catId = c['id'] as String),
@@ -836,8 +848,8 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
                                       ),
                                       Text(
                                         'Stok: ${it['stock_quantity']}',
-                                        style: const TextStyle(
-                                          color: RanTheme.muted,
+                                        style: TextStyle(
+                                          color: RanTheme.mutedOf(context),
                                           fontSize: 12,
                                         ),
                                       ),
@@ -846,8 +858,8 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
                                           true)
                                         Text(
                                           'Lokasi: ${it['location']}',
-                                          style: const TextStyle(
-                                            color: RanTheme.muted,
+                                          style: TextStyle(
+                                            color: RanTheme.mutedOf(context),
                                             fontSize: 12,
                                           ),
                                         ),
@@ -856,16 +868,16 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
                                           true)
                                         Text(
                                           'Kadaluarsa: ${it['expiry_date']}',
-                                          style: const TextStyle(
-                                            color: RanTheme.muted,
+                                          style: TextStyle(
+                                            color: RanTheme.mutedOf(context),
                                             fontSize: 12,
                                           ),
                                         ),
                                       if (Permissions.canViewCost(_role))
                                         Text(
                                           'Modal: ${formatMoney(it['cost_minor'] as int? ?? 0, code, symbol)}',
-                                          style: const TextStyle(
-                                            color: RanTheme.muted,
+                                          style: TextStyle(
+                                            color: RanTheme.mutedOf(context),
                                             fontSize: 12,
                                           ),
                                         ),

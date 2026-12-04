@@ -363,9 +363,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 4),
-            const Text(
+            Text(
               'Masuk untuk memakai kasir, stok, dan laporan.',
-              style: TextStyle(color: RanTheme.muted),
+              style: TextStyle(color: RanTheme.mutedOf(context)),
             ),
             const SizedBox(height: 20),
             SegmentedButton<bool>(
@@ -404,7 +404,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               _pinForm(),
             if (_error != null) ...[
               const SizedBox(height: 8),
-              Text(_error!, style: const TextStyle(color: RanTheme.scarlet)),
+              Text(
+                _error!,
+                style: TextStyle(color: RanTheme.dangerOf(context)),
+              ),
             ],
             const SizedBox(height: 16),
             SizedBox(
@@ -424,9 +427,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 ),
               ),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 'Sudah konfirmasi dari email? Tekan Masuk lagi.',
-                style: TextStyle(color: RanTheme.muted, fontSize: 12),
+                style: TextStyle(
+                  color: RanTheme.mutedOf(context),
+                  fontSize: 12,
+                ),
               ),
             ],
             if (_staffRowMissing) ...[
@@ -456,9 +462,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     }),
               child: const Text('Buat atau pulihkan akun pemilik'),
             ),
-            const Text(
+            Text(
               'Akun terkunci selama 5 menit setelah 5 kali gagal. Bila lupa PIN atau kata sandi, hubungi pemilik usaha.',
-              style: TextStyle(color: RanTheme.muted, fontSize: 12),
+              style: TextStyle(color: RanTheme.mutedOf(context), fontSize: 12),
             ),
           ],
         ),
@@ -513,7 +519,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     ),
                     DateTime.now(),
                   ),
-                  style: const TextStyle(color: RanTheme.scarlet),
+                  style: TextStyle(color: RanTheme.dangerOf(context)),
                 ),
               ),
           ],
@@ -535,9 +541,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 4),
-            const Text(
+            Text(
               'Akun ini yang mengatur karyawan, paket, dan pengaturan. Isi sekali, lalu pakai untuk masuk.',
-              style: TextStyle(color: RanTheme.muted),
+              style: TextStyle(color: RanTheme.mutedOf(context)),
             ),
             const SizedBox(height: 20),
             TextField(
@@ -576,7 +582,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             ),
             if (_error != null) ...[
               const SizedBox(height: 8),
-              Text(_error!, style: const TextStyle(color: RanTheme.scarlet)),
+              Text(
+                _error!,
+                style: TextStyle(color: RanTheme.dangerOf(context)),
+              ),
             ],
             const SizedBox(height: 16),
             SizedBox(
@@ -619,9 +628,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               ),
             ),
             const SizedBox(height: 4),
-            const Text(
+            Text(
               'Kata sandi dan PIN hanya tersimpan dalam bentuk yang tidak bisa dibaca langsung. Jangan berikan PIN kamu ke orang lain.',
-              style: TextStyle(color: RanTheme.muted, fontSize: 12),
+              style: TextStyle(color: RanTheme.mutedOf(context), fontSize: 12),
             ),
           ],
         ),

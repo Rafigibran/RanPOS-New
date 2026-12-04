@@ -155,7 +155,7 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                 ),
                 Text(
                   'Total belanja: ${_money(totalSpent)} • ${orders.length} transaksi',
-                  style: const TextStyle(color: RanTheme.muted),
+                  style: TextStyle(color: RanTheme.mutedOf(context)),
                 ),
                 const SizedBox(height: 12),
                 RanCard(
@@ -215,9 +215,9 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                 ),
                 const SizedBox(height: 6),
                 if (vouchers.isEmpty)
-                  const Text(
+                  Text(
                     'Belum ada voucher.',
-                    style: TextStyle(color: RanTheme.muted),
+                    style: TextStyle(color: RanTheme.mutedOf(context)),
                   )
                 else
                   for (final v in vouchers)
@@ -235,9 +235,9 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                 ),
                 const SizedBox(height: 6),
                 if (orders.isEmpty)
-                  const Text(
+                  Text(
                     'Belum ada transaksi.',
-                    style: TextStyle(color: RanTheme.muted),
+                    style: TextStyle(color: RanTheme.mutedOf(context)),
                   )
                 else
                   for (final o in orders)
@@ -259,9 +259,9 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                 ),
                 const SizedBox(height: 6),
                 if (payments.isEmpty)
-                  const Text(
+                  Text(
                     'Belum ada pembayaran utang.',
-                    style: TextStyle(color: RanTheme.muted),
+                    style: TextStyle(color: RanTheme.mutedOf(context)),
                   )
                 else
                   for (final p in payments)
@@ -448,32 +448,32 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                                 if ((c['email'] as String).isNotEmpty)
                                   Text(
                                     c['email'] as String,
-                                    style: const TextStyle(
-                                      color: RanTheme.muted,
+                                    style: TextStyle(
+                                      color: RanTheme.mutedOf(context),
                                       fontSize: 12,
                                     ),
                                   ),
                                 Text(
                                   'Poin: ${c['points'] ?? 0} · Utang: ${c['debt_minor'] ?? 0}${(c['group_name'] as String?)?.isNotEmpty == true ? ' · ${c['group_name']}' : ''}',
-                                  style: const TextStyle(
-                                    color: RanTheme.muted,
+                                  style: TextStyle(
+                                    color: RanTheme.mutedOf(context),
                                     fontSize: 12,
                                   ),
                                 ),
                                 if ((c['address'] as String).isNotEmpty)
                                   Text(
                                     c['address'] as String,
-                                    style: const TextStyle(
-                                      color: RanTheme.muted,
+                                    style: TextStyle(
+                                      color: RanTheme.mutedOf(context),
                                       fontSize: 12,
                                     ),
                                   ),
                               ],
                             ),
                           ),
-                          const Icon(
+                          Icon(
                             Icons.chevron_right,
-                            color: RanTheme.muted,
+                            color: RanTheme.mutedOf(context),
                           ),
                         ],
                       ),

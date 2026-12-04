@@ -211,15 +211,15 @@ class _PromosPageState extends ConsumerState<PromosPage> {
                           Text(p['name'] as String),
                           Text(
                             'Minimal: ${formatMoney(p['min_purchase_minor'] as int, code, symbol)}',
-                            style: const TextStyle(
-                              color: RanTheme.muted,
+                            style: TextStyle(
+                              color: RanTheme.mutedOf(context),
                               fontSize: 12,
                             ),
                           ),
                           Text(
                             'Terpakai: ${p['used_count']} kali',
-                            style: const TextStyle(
-                              color: RanTheme.muted,
+                            style: TextStyle(
+                              color: RanTheme.mutedOf(context),
                               fontSize: 12,
                             ),
                           ),
@@ -230,9 +230,9 @@ class _PromosPageState extends ConsumerState<PromosPage> {
                       p['kind'] == 'percent'
                           ? '${p['value']}%'
                           : formatMoney(p['value'] as int, code, symbol),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontWeight: FontWeight.w800,
-                        color: RanTheme.accentDark,
+                        color: RanTheme.inkOf(context),
                       ),
                     ),
                     IconButton(

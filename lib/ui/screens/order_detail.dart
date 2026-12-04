@@ -221,8 +221,8 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
                         padding: const EdgeInsets.only(left: 60),
                         child: Text(
                           '${(order['order_type'] as String) == 'dine_in' ? tr('dineIn') : tr('takeaway')} · ${order['guest_count']} ${tr('guest')}',
-                          style: const TextStyle(
-                            color: RanTheme.muted,
+                          style: TextStyle(
+                            color: RanTheme.mutedOf(context),
                             fontSize: 12,
                           ),
                         ),
@@ -526,7 +526,7 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
                       },
                       child: Text(
                         tr('cancelled'),
-                        style: const TextStyle(color: Colors.red),
+                        style: TextStyle(color: RanTheme.dangerOf(context)),
                       ),
                     ),
                   ),

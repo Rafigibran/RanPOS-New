@@ -47,3 +47,9 @@ app.*.map.json
 .env
 .env.*
 !.env.example
+
+# Release signing keys are never committed. The release keystore
+# is created by the owner and reaches CI only through Secrets.
+android/key.properties
+*.keystore
+*.jks

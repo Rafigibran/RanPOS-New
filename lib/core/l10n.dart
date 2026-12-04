@@ -688,14 +688,6 @@ class L {
       'es': 'Restaurar',
       'ar': 'استعادة',
     },
-    'savedOnDevice': {
-      'id': 'Data tersimpan',
-      'en': 'Data saved',
-      'ja': 'データ保存済み',
-      'zh': '数据已保存',
-      'es': 'Datos guardados',
-      'ar': 'تم حفظ البيانات',
-    },
     'notBackedUp': {
       'id': 'Belum dicadangkan',
       'en': 'Not backed up yet',

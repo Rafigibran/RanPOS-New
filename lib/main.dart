@@ -84,7 +84,7 @@ class SetupNeededPage extends StatelessWidget {
           padding: const EdgeInsets.all(24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: const [
+            children: [
               SizedBox(height: 40),
               Text(
                 'RanPOS',
@@ -98,7 +98,10 @@ class SetupNeededPage extends StatelessWidget {
               SizedBox(height: 8),
               Text(
                 'Minta pemilik menyelesaikan penyiapan, lalu tutup dan buka lagi aplikasi ini. Data tidak tersimpan di HP ini sebelum penyiapan selesai.',
-                style: TextStyle(color: RanTheme.muted, fontSize: 15),
+                style: TextStyle(
+                  color: RanTheme.mutedOf(context),
+                  fontSize: 15,
+                ),
               ),
             ],
           ),

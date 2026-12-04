@@ -4,7 +4,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/l10n.dart';
 import '../../core/money.dart';
 import '../../state/app_state.dart';
-import '../theme.dart';
 import '../widgets.dart';
 
 const _paymentMethodOptions = [
@@ -377,11 +376,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 },
                 child: const Text('Hapus semua data'),
               ),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'RanPOS 1.3.0, com.rafdevplay.ranpos. Semua data tersimpan di database usaha dan butuh koneksi internet.',
-              style: TextStyle(color: RanTheme.muted, fontSize: 12),
             ),
           ],
         ),

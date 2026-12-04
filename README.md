@@ -4,9 +4,10 @@ Point of sale, built with Flutter for Android. All business data
 is stored directly in the owner's Supabase database. There is no
 local database for business data and no offline mode.
 Android application ID: `com.rafdevplay.ranpos`. Version
-`1.3.0+4` (round three): Supabase only, backend detail menu
-removed, login and staff data in Supabase, complete schema
-with Row Level Security on every table.
+`1.3.2+6` (round five): three unneeded strings removed, dark mode
+fixed so cards and text stay readable, and release signing uses
+one fixed owner keystore through CI Secrets so updates install
+over older builds.
 
 Design follows the new 4-screen reference: blue header, soft blue
 background, white cards, blue primary buttons, 2-column product
@@ -219,9 +220,28 @@ cannot push binary template assets. So:
    without `.github/workflows/`.
 2. In the GitHub web UI, create `.github/workflows/flutter-ci.yml`
    and paste the exact contents of `docs/workflows/flutter-ci.yml`.
+   If the workflow already exists from an earlier round, replace
+   its contents with the current copy: the signing step is new.
 3. Push or re-run the workflow. Download `ranpos-apk` from the
    run's Artifacts section.
 
 The workflow regenerates missing template binary assets
 (gradle-wrapper.jar, launcher icons, web icons) from the installed
 Flutter template before building, so only missing files are copied.
+
+## Release signing and updates
+
+APK updates install over an older build only when both were
+signed with the same key. CI signs with the owner's fixed
+release keystore when the four `ANDROID_*` Secrets are set; see
+`docs/signing-setup.md` for the one-time Termux keystore setup.
+Without those Secrets the build falls back to debug signing and
+an update over a differently signed APK is rejected by Android.
+
+The first APK built with the fixed release key must be installed
+after uninstalling the old build once, because the old build was
+debug-signed with a different key. After that one uninstall,
+later CI updates install directly. Never create a second release
+keystore: a new key restarts the same update problem. The
+keystore and its passwords are never committed; `android/key.properties`,
+`*.keystore`, and `*.jks` are git-ignored.

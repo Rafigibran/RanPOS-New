@@ -254,7 +254,9 @@ class _MenuPageState extends ConsumerState<MenuPage> {
                         selected: _cat == null,
                         selectedColor: RanTheme.accent,
                         labelStyle: TextStyle(
-                          color: _cat == null ? Colors.white : RanTheme.ink,
+                          color: _cat == null
+                              ? Colors.white
+                              : RanTheme.inkOf(context),
                         ),
                         onSelected: (_) => setState(() => _cat = null),
                       ),
@@ -271,7 +273,7 @@ class _MenuPageState extends ConsumerState<MenuPage> {
                             labelStyle: TextStyle(
                               color: _cat == c['id']
                                   ? Colors.white
-                                  : RanTheme.ink,
+                                  : RanTheme.inkOf(context),
                             ),
                             onSelected: (_) =>
                                 setState(() => _cat = c['id'] as String),
@@ -351,7 +353,9 @@ class _MenuPageState extends ConsumerState<MenuPage> {
                                       ? tr('outOfStock')
                                       : '${tr('stock')}: ${it['stock_quantity']}',
                                   style: TextStyle(
-                                    color: out ? Colors.red : RanTheme.muted,
+                                    color: out
+                                        ? RanTheme.dangerOf(context)
+                                        : RanTheme.mutedOf(context),
                                     fontSize: 12,
                                   ),
                                 ),

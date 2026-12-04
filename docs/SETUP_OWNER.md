@@ -1,4 +1,4 @@
-# Checklist owner, RanPOS v1.3.1
+# Checklist owner, RanPOS v1.3.2
 
 Semua data tersimpan langsung di database milik owner. Tidak
 ada lagi penyimpanan data usaha di HP, tidak ada antrean
@@ -49,13 +49,26 @@ layar penyiapan tanpa kolom input dan tidak menyimpan apapun.
 Secrets harus diisi di repo RanPOS-New, karena Secrets tidak
 ikut pindah dari repo lama.
 
-## 3. Buat workflow lewat web UI (sekali saja)
+## 3. Buat workflow lewat web UI (sekali saja) dan siapkan kunci release
 
 File workflow tidak bisa ditulis langsung oleh konektor GitHub
 (403). Buat file `.github/workflows/flutter-ci.yml` di web UI
 GitHub dengan isi persis dari `docs/workflows/flutter-ci.yml`,
-lalu push commit apapun atau jalankan workflow manual. Unduh
-`ranpos-apk` dari Artifacts run yang hijau.
+lalu push commit apapun atau jalankan workflow manual. Bila
+workflow sudah ada dari putaran sebelumnya, ganti isinya dengan
+salinan terbaru, karena langkah penandatanganan release baru
+ditambahkan di putaran ini. Unduh `ranpos-apk` dari Artifacts
+run yang hijau.
+
+Supaya update APK bisa dipasang di atas instalasi lama, CI harus
+menandatangani setiap APK dengan satu kunci tetap. Ikuti
+`docs/signing-setup.md` sekali saja: buat keystore release di
+Termux dengan `tools/make-release-keystore.sh`, isi 4 Secret
+`ANDROID_*` lewat web GitHub, lalu push ulang. APK pertama
+dengan kunci baru wajib dipasang setelah hapus instalasi lama
+satu kali, karena APK lama memakai kunci debug yang berbeda.
+Setelah itu update bisa langsung dipasang. Jangan pernah membuat
+keystore kedua.
 
 ## 4. Akun pemilik pertama dan login
 
@@ -147,7 +160,9 @@ Langkah owner:
 
 ## 7. Instal dan uji di HP
 
-1. Instal APK dari Artifacts CI.
+1. Instal APK dari Artifacts CI. Untuk APK pertama dengan kunci
+   release tetap, hapus instalasi lama satu kali dulu, lalu
+   pasang APK baru (lihat langkah 3).
 2. Uji login: buat akun pemilik pertama, tambah kasir, kunci
    setelah 5 kali gagal, kunci otomatis, ganti PIN.
 3. Uji tulis langsung: buat produk, jual di Kasir, bayar tunai

@@ -104,8 +104,8 @@ class _MenuPickerSheetState extends ConsumerState<_MenuPickerSheet> {
                                     if (out)
                                       Text(
                                         tr('outOfStock'),
-                                        style: const TextStyle(
-                                          color: Colors.red,
+                                        style: TextStyle(
+                                          color: RanTheme.dangerOf(context),
                                           fontSize: 12,
                                         ),
                                       ),

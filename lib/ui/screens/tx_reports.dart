@@ -152,7 +152,7 @@ class _TxReportsPageState extends ConsumerState<TxReportsPage> {
                         labelStyle: TextStyle(
                           color: _period == p.$1
                               ? Colors.white
-                              : RanTheme.accentDark,
+                              : RanTheme.inkOf(context),
                         ),
                         onSelected: (_) {
                           if (p.$1 == 'custom') {
@@ -288,8 +288,8 @@ class _TxReportsPageState extends ConsumerState<TxReportsPage> {
                             ),
                             Text(
                               '${o['created_at']}',
-                              style: const TextStyle(
-                                color: RanTheme.muted,
+                              style: TextStyle(
+                                color: RanTheme.mutedOf(context),
                                 fontSize: 12,
                               ),
                             ),
@@ -302,9 +302,11 @@ class _TxReportsPageState extends ConsumerState<TxReportsPage> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text(
+                                Text(
                                   'Subtotal',
-                                  style: TextStyle(color: RanTheme.muted),
+                                  style: TextStyle(
+                                    color: RanTheme.mutedOf(context),
+                                  ),
                                 ),
                                 Text(
                                   formatMoney(
@@ -318,9 +320,11 @@ class _TxReportsPageState extends ConsumerState<TxReportsPage> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text(
+                                Text(
                                   'Pajak',
-                                  style: TextStyle(color: RanTheme.muted),
+                                  style: TextStyle(
+                                    color: RanTheme.mutedOf(context),
+                                  ),
                                 ),
                                 Text(
                                   formatMoney(
@@ -372,7 +376,7 @@ class _TxReportsPageState extends ConsumerState<TxReportsPage> {
         const SizedBox(height: 4),
         Text(
           label,
-          style: const TextStyle(color: RanTheme.muted, fontSize: 12),
+          style: TextStyle(color: RanTheme.mutedOf(context), fontSize: 12),
         ),
         FittedBox(
           fit: BoxFit.scaleDown,

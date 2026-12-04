@@ -222,7 +222,7 @@ class _TablesPageState extends ConsumerState<TablesPage> {
             onPressed: () => Navigator.pop(ctx, 'delete'),
             child: Text(
               tr('delete'),
-              style: const TextStyle(color: Colors.red),
+              style: TextStyle(color: RanTheme.dangerOf(context)),
             ),
           ),
           TextButton(
@@ -503,7 +503,7 @@ class _TablesPageState extends ConsumerState<TablesPage> {
                             labelStyle: TextStyle(
                               color: floor == f['id']
                                   ? Colors.white
-                                  : RanTheme.ink,
+                                  : RanTheme.inkOf(context),
                             ),
                             onSelected: (_) =>
                                 setState(() => _floorId = f['id'] as String),
@@ -618,9 +618,9 @@ class _TablesPageState extends ConsumerState<TablesPage> {
                                     '${t['capacity']} ${tr('guest')}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 11,
-                                      color: RanTheme.muted,
+                                      color: RanTheme.mutedOf(context),
                                     ),
                                   ),
                                 ],

@@ -18,13 +18,14 @@ class RanCard extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Card(
-      color: Colors.white,
+      color: scheme.surface,
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: Color(0xFFEEEEEE)),
+        side: BorderSide(color: scheme.outlineVariant),
       ),
       child: InkWell(
         onTap: onTap,
@@ -247,7 +248,11 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.inbox_outlined, size: 48, color: RanTheme.muted),
+            Icon(
+              Icons.inbox_outlined,
+              size: 48,
+              color: RanTheme.mutedOf(context),
+            ),
             const SizedBox(height: 12),
             Text(
               title,
@@ -258,7 +263,7 @@ class EmptyState extends StatelessWidget {
             Text(
               hint,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: RanTheme.muted),
+              style: TextStyle(color: RanTheme.mutedOf(context)),
             ),
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: 14),
@@ -338,9 +343,12 @@ Future<String?> requestApproval(
               ),
             ),
             if (wrong)
-              const Text(
+              Text(
                 'PIN salah. Periksa lagi, lalu coba sekali lagi.',
-                style: TextStyle(color: RanTheme.scarlet, fontSize: 12),
+                style: TextStyle(
+                  color: RanTheme.dangerOf(context),
+                  fontSize: 12,
+                ),
               ),
           ],
         ),

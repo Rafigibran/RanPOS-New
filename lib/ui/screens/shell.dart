@@ -151,7 +151,7 @@ class _ShellPageState extends ConsumerState<ShellPage>
         bottomNavigationBar: BottomAppBar(
           shape: const CircularNotchedRectangle(),
           notchMargin: 8,
-          color: Colors.white,
+          color: Theme.of(context).colorScheme.surface,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
@@ -176,6 +176,7 @@ class _ShellPageState extends ConsumerState<ShellPage>
 
   Widget _nav(IconData icon, String label, int index) {
     final sel = _tab == index;
+    final scheme = Theme.of(context).colorScheme;
     return InkWell(
       onTap: () => setState(() => _tab = index),
       child: Padding(
@@ -183,12 +184,12 @@ class _ShellPageState extends ConsumerState<ShellPage>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: sel ? RanTheme.accent : RanTheme.muted),
+            Icon(icon, color: sel ? RanTheme.accent : scheme.onSurfaceVariant),
             Text(
               label,
               style: TextStyle(
                 fontSize: 11,
-                color: sel ? RanTheme.accent : RanTheme.muted,
+                color: sel ? RanTheme.accent : scheme.onSurfaceVariant,
                 fontWeight: sel ? FontWeight.w700 : FontWeight.w400,
               ),
             ),

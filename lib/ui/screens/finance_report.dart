@@ -130,7 +130,7 @@ class _FinanceReportPageState extends ConsumerState<FinanceReportPage> {
                         labelStyle: TextStyle(
                           color: _period == p.$1
                               ? Colors.white
-                              : RanTheme.accentDark,
+                              : RanTheme.inkOf(context),
                         ),
                         onSelected: (_) {
                           if (p.$1 == 'custom') {
@@ -194,8 +194,8 @@ class _FinanceReportPageState extends ConsumerState<FinanceReportPage> {
                       ),
                       Text(
                         '${netPct.toStringAsFixed(1)}% dari pendapatan',
-                        style: const TextStyle(
-                          color: RanTheme.muted,
+                        style: TextStyle(
+                          color: RanTheme.mutedOf(context),
                           fontSize: 12,
                         ),
                       ),
@@ -247,7 +247,9 @@ class _FinanceReportPageState extends ConsumerState<FinanceReportPage> {
                       Text(
                         'Selisih: ${diff >= 0 ? '+' : ''}${formatMoney(diff, code, symbol)}',
                         style: TextStyle(
-                          color: diff >= 0 ? RanTheme.green : Colors.red,
+                          color: diff >= 0
+                              ? RanTheme.green
+                              : RanTheme.dangerOf(context),
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -299,9 +301,12 @@ class _FinanceReportPageState extends ConsumerState<FinanceReportPage> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                const Text(
+                Text(
                   'Laba dihitung dari harga modal produk. Isi harga modal di Kelola Produk agar laba akurat.',
-                  style: TextStyle(color: RanTheme.muted, fontSize: 12),
+                  style: TextStyle(
+                    color: RanTheme.mutedOf(context),
+                    fontSize: 12,
+                  ),
                 ),
               ],
             ),
@@ -321,7 +326,9 @@ class _FinanceReportPageState extends ConsumerState<FinanceReportPage> {
             Text(
               suffix == null ? value : '$value  $suffix',
               style: TextStyle(
-                color: negative ? Colors.red : RanTheme.ink,
+                color: negative
+                    ? RanTheme.dangerOf(context)
+                    : RanTheme.inkOf(context),
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -336,7 +343,7 @@ class _FinanceReportPageState extends ConsumerState<FinanceReportPage> {
       children: [
         Text(
           label,
-          style: const TextStyle(color: RanTheme.muted, fontSize: 12),
+          style: TextStyle(color: RanTheme.mutedOf(context), fontSize: 12),
         ),
         const SizedBox(height: 4),
         FittedBox(

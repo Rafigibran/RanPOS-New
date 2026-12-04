@@ -79,9 +79,12 @@ class _ReturnsPageState extends ConsumerState<ReturnsPage> {
                   ],
                   onChanged: (v) => setDlg(() => method = v ?? 'cash'),
                 ),
-                const Text(
+                Text(
                   'Pilih item dan jumlah yang diretur pada langkah berikutnya. Stok dikembalikan otomatis.',
-                  style: TextStyle(color: RanTheme.muted, fontSize: 12),
+                  style: TextStyle(
+                    color: RanTheme.mutedOf(context),
+                    fontSize: 12,
+                  ),
                 ),
               ],
             ),
@@ -177,9 +180,12 @@ class _ReturnsPageState extends ConsumerState<ReturnsPage> {
                       ),
                     ],
                   ),
-                const Text(
+                Text(
                   'Jumlah 0 berarti item tidak diretur.',
-                  style: TextStyle(color: RanTheme.muted, fontSize: 12),
+                  style: TextStyle(
+                    color: RanTheme.mutedOf(context),
+                    fontSize: 12,
+                  ),
                 ),
               ],
             ),

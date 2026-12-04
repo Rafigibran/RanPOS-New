@@ -85,7 +85,9 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
                 label: Text(f.$2),
                 selected: sel,
                 selectedColor: RanTheme.accent,
-                labelStyle: TextStyle(color: sel ? Colors.white : RanTheme.ink),
+                labelStyle: TextStyle(
+                  color: sel ? Colors.white : RanTheme.inkOf(context),
+                ),
                 onSelected: (_) => setState(() => _filter = f.$1),
               );
             },
@@ -158,8 +160,8 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
                                 (o['order_type'] as String) == 'dine_in'
                                     ? tr('dineIn')
                                     : tr('takeaway'),
-                                style: const TextStyle(
-                                  color: RanTheme.muted,
+                                style: TextStyle(
+                                  color: RanTheme.mutedOf(context),
                                   fontSize: 12,
                                 ),
                               ),

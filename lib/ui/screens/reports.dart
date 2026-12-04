@@ -122,7 +122,9 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                         selected: _period == value,
                         selectedColor: RanTheme.accent,
                         labelStyle: TextStyle(
-                          color: _period == value ? Colors.white : RanTheme.ink,
+                          color: _period == value
+                              ? Colors.white
+                              : RanTheme.inkOf(context),
                         ),
                         onSelected: (_) {
                           if (value == 'custom') {
@@ -139,7 +141,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(
                       '${formatDateText(_customFrom!, 'dd/mm/yyyy')} s/d ${formatDateText(_customTo!.subtract(const Duration(days: 1)), 'dd/mm/yyyy')}',
-                      style: const TextStyle(color: RanTheme.muted),
+                      style: TextStyle(color: RanTheme.mutedOf(context)),
                     ),
                   ),
                 const SizedBox(height: 16),
@@ -149,7 +151,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                     children: [
                       Text(
                         tr('totalEarnings'),
-                        style: const TextStyle(color: RanTheme.muted),
+                        style: TextStyle(color: RanTheme.mutedOf(context)),
                       ),
                       MoneyText(
                         revenue,
@@ -176,9 +178,9 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                 ),
                 const SizedBox(height: 8),
                 if (top.isEmpty)
-                  const Text(
+                  Text(
                     'Belum ada penjualan pada periode ini.',
-                    style: TextStyle(color: RanTheme.muted),
+                    style: TextStyle(color: RanTheme.mutedOf(context)),
                   ),
                 for (final t in top)
                   Padding(
@@ -234,9 +236,9 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                 ),
                 const SizedBox(height: 8),
                 if (byCashier.isEmpty)
-                  const Text(
+                  Text(
                     'Belum ada penjualan pada periode ini.',
-                    style: TextStyle(color: RanTheme.muted),
+                    style: TextStyle(color: RanTheme.mutedOf(context)),
                   ),
                 for (final row in byCashier)
                   Padding(
@@ -265,9 +267,9 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                 ),
                 const SizedBox(height: 8),
                 if (byOutlet.isEmpty)
-                  const Text(
+                  Text(
                     'Belum ada penjualan pada periode ini.',
-                    style: TextStyle(color: RanTheme.muted),
+                    style: TextStyle(color: RanTheme.mutedOf(context)),
                   ),
                 for (final row in byOutlet)
                   Padding(
@@ -318,9 +320,9 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                 ),
                 const SizedBox(height: 8),
                 if (bySupplier.isEmpty)
-                  const Text(
+                  Text(
                     'Belum ada pembelian.',
-                    style: TextStyle(color: RanTheme.muted),
+                    style: TextStyle(color: RanTheme.mutedOf(context)),
                   ),
                 for (final row in bySupplier)
                   Padding(
@@ -407,9 +409,12 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                const Text(
+                Text(
                   'Pendapatan dihitung dari pembayaran yang sudah diterima. Pesanan yang dibatalkan tidak dihitung.',
-                  style: TextStyle(color: RanTheme.muted, fontSize: 12),
+                  style: TextStyle(
+                    color: RanTheme.mutedOf(context),
+                    fontSize: 12,
+                  ),
                 ),
               ],
             ),

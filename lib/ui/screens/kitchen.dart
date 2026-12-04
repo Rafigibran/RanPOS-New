@@ -151,7 +151,9 @@ class _KitchenPageState extends ConsumerState<KitchenPage> {
                                 const SizedBox(height: 4),
                                 Text(
                                   'Meja: ${order['table_name'] ?? '-'}  •  ${order['order_type']}',
-                                  style: const TextStyle(color: RanTheme.muted),
+                                  style: TextStyle(
+                                    color: RanTheme.mutedOf(context),
+                                  ),
                                 ),
                                 const SizedBox(height: 12),
                                 Row(

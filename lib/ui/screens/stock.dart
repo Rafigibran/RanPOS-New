@@ -109,7 +109,7 @@ class StockPage extends ConsumerWidget {
                     style: TextStyle(
                       color: (m['delta'] as int) >= 0
                           ? RanTheme.green
-                          : Colors.red,
+                          : RanTheme.dangerOf(context),
                       fontWeight: FontWeight.w700,
                     ),
                   ),

@@ -56,7 +56,10 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
               const SizedBox(height: 8),
               Text(
                 tr('offlineNote'),
-                style: const TextStyle(color: RanTheme.muted, fontSize: 15),
+                style: TextStyle(
+                  color: RanTheme.mutedOf(context),
+                  fontSize: 15,
+                ),
               ),
               const SizedBox(height: 28),
               Text(

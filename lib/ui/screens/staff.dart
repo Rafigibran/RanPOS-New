@@ -112,9 +112,12 @@ class _StaffPageState extends ConsumerState<StaffPage> {
                   ),
                 ),
                 const SizedBox(height: 4),
-                const Text(
+                Text(
                   'Kata sandi dan PIN disimpan dalam bentuk yang tidak bisa dibaca langsung.',
-                  style: TextStyle(color: RanTheme.muted, fontSize: 12),
+                  style: TextStyle(
+                    color: RanTheme.mutedOf(context),
+                    fontSize: 12,
+                  ),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -432,8 +435,8 @@ class _StaffPageState extends ConsumerState<StaffPage> {
                                       ),
                                       DateTime.now(),
                                     ),
-                                    style: const TextStyle(
-                                      color: RanTheme.scarlet,
+                                    style: TextStyle(
+                                      color: RanTheme.dangerOf(context),
                                       fontSize: 12,
                                     ),
                                   ),
@@ -444,7 +447,7 @@ class _StaffPageState extends ConsumerState<StaffPage> {
                             label: s['is_active'] == 1 ? 'Aktif' : 'Nonaktif',
                             color: s['is_active'] == 1
                                 ? RanTheme.green
-                                : RanTheme.muted,
+                                : RanTheme.mutedOf(context),
                             icon: Icons.person,
                           ),
                           if (canManage)

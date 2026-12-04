@@ -268,9 +268,9 @@ class _PosPageState extends ConsumerState<PosPage> {
               decoration: const InputDecoration(labelText: 'Nominal (Rp)'),
             ),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               'Diskon besar (di atas 20% atau di atas Rp50.000) butuh persetujuan PIN Owner atau Manager.',
-              style: TextStyle(color: RanTheme.muted, fontSize: 12),
+              style: TextStyle(color: RanTheme.mutedOf(context), fontSize: 12),
             ),
           ],
         ),
@@ -767,8 +767,8 @@ class _PosPageState extends ConsumerState<PosPage> {
                                       ),
                                       Text(
                                         'Stok: ${it['stock_quantity']}',
-                                        style: const TextStyle(
-                                          color: RanTheme.muted,
+                                        style: TextStyle(
+                                          color: RanTheme.mutedOf(context),
                                           fontSize: 12,
                                         ),
                                       ),
@@ -790,7 +790,7 @@ class _PosPageState extends ConsumerState<PosPage> {
                       ),
               ),
               Container(
-                color: Colors.white,
+                color: Theme.of(context).colorScheme.surface,
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
                 child: Column(
                   children: [
@@ -827,10 +827,10 @@ class _PosPageState extends ConsumerState<PosPage> {
                         ),
                         Text(
                           formatMoney(totals.total, code, symbol),
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.w800,
                             fontSize: 20,
-                            color: RanTheme.accentDark,
+                            color: RanTheme.inkOf(context),
                           ),
                         ),
                       ],
@@ -842,8 +842,8 @@ class _PosPageState extends ConsumerState<PosPage> {
                       '${totals.transactionDiscount + totals.lineDiscount + totals.extraDiscount > 0 ? ', Diskon ${formatMoney(totals.transactionDiscount + totals.lineDiscount + totals.extraDiscount, code, symbol)}' : ''}'
                       '${_promoCode.isNotEmpty ? ' • Promo $_promoCode' : ''}'
                       '${_voucherCode.isNotEmpty ? ' • Voucher $_voucherCode' : ''}',
-                      style: const TextStyle(
-                        color: RanTheme.muted,
+                      style: TextStyle(
+                        color: RanTheme.mutedOf(context),
                         fontSize: 12,
                       ),
                     ),
@@ -882,7 +882,7 @@ class _PosPageState extends ConsumerState<PosPage> {
         selected: selected,
         selectedColor: RanTheme.accent,
         labelStyle: TextStyle(
-          color: selected ? Colors.white : RanTheme.accentDark,
+          color: selected ? Colors.white : RanTheme.inkOf(context),
         ),
         onSelected: (_) => onTap(),
       ),
@@ -906,7 +906,7 @@ class _PosPageState extends ConsumerState<PosPage> {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFEAF3FF),
+                  color: RanTheme.tileTintOf(context),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: const Icon(Icons.restaurant, color: RanTheme.accent),
@@ -914,13 +914,13 @@ class _PosPageState extends ConsumerState<PosPage> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFEAF3FF),
+                  color: RanTheme.tileTintOf(context),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
                   '$stock',
-                  style: const TextStyle(
-                    color: RanTheme.accentDark,
+                  style: TextStyle(
+                    color: RanTheme.tileTextOf(context),
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -945,9 +945,9 @@ class _PosPageState extends ConsumerState<PosPage> {
                   if (showCost)
                     Text(
                       'Modal ${formatMoney(it['cost_minor'] as int? ?? 0, code, symbol)}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
-                        color: RanTheme.muted,
+                        color: RanTheme.mutedOf(context),
                       ),
                     ),
                 ],
@@ -1409,9 +1409,9 @@ class _PaymentDialogState extends State<_PaymentDialog> {
               icon: const Icon(Icons.add),
               label: const Text('Tambah metode (split payment)'),
             ),
-            const Text(
+            Text(
               'QRIS, transfer, dan kartu dicatat di sini. Periksa bukti pembayaran sebelum menutup transaksi.',
-              style: TextStyle(color: RanTheme.muted, fontSize: 12),
+              style: TextStyle(color: RanTheme.mutedOf(context), fontSize: 12),
             ),
           ],
         ),

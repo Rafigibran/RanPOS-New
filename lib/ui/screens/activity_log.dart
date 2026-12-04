@@ -80,7 +80,7 @@ class _ActivityLogPageState extends ConsumerState<ActivityLogPage> {
                                     ok ? Icons.check_circle : Icons.cancel,
                                     color: ok
                                         ? RanTheme.green
-                                        : RanTheme.scarlet,
+                                        : RanTheme.dangerOf(context),
                                   ),
                                   const SizedBox(width: 12),
                                   Expanded(
@@ -98,8 +98,8 @@ class _ActivityLogPageState extends ConsumerState<ActivityLogPage> {
                                         ),
                                         Text(
                                           when,
-                                          style: const TextStyle(
-                                            color: RanTheme.muted,
+                                          style: TextStyle(
+                                            color: RanTheme.mutedOf(context),
                                             fontSize: 12,
                                           ),
                                         ),
@@ -127,8 +127,8 @@ class _ActivityLogPageState extends ConsumerState<ActivityLogPage> {
                                   Text(row['detail'] as String),
                                 Text(
                                   when,
-                                  style: const TextStyle(
-                                    color: RanTheme.muted,
+                                  style: TextStyle(
+                                    color: RanTheme.mutedOf(context),
                                     fontSize: 12,
                                   ),
                                 ),

@@ -76,7 +76,7 @@ class _CreateOrderPageState extends ConsumerState<CreateOrderPage> {
               children: [
                 Container(
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: Theme.of(context).colorScheme.surface,
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Row(
@@ -159,7 +159,7 @@ class _CreateOrderPageState extends ConsumerState<CreateOrderPage> {
                           labelStyle: TextStyle(
                             color: _tableId == t['id']
                                 ? Colors.white
-                                : RanTheme.ink,
+                                : RanTheme.inkOf(context),
                           ),
                           onSelected: (_) =>
                               setState(() => _tableId = t['id'] as String),
@@ -167,7 +167,7 @@ class _CreateOrderPageState extends ConsumerState<CreateOrderPage> {
                       if (availableTables.isEmpty)
                         Text(
                           tr('empty'),
-                          style: const TextStyle(color: RanTheme.muted),
+                          style: TextStyle(color: RanTheme.mutedOf(context)),
                         ),
                     ],
                   ),
@@ -176,8 +176,8 @@ class _CreateOrderPageState extends ConsumerState<CreateOrderPage> {
                       padding: const EdgeInsets.only(top: 6),
                       child: Text(
                         floors.map((f) => f['name']).join(' · '),
-                        style: const TextStyle(
-                          color: RanTheme.muted,
+                        style: TextStyle(
+                          color: RanTheme.mutedOf(context),
                           fontSize: 12,
                         ),
                       ),
@@ -229,8 +229,8 @@ class _CreateOrderPageState extends ConsumerState<CreateOrderPage> {
                                 if (out)
                                   Text(
                                     tr('outOfStock'),
-                                    style: const TextStyle(
-                                      color: Colors.red,
+                                    style: TextStyle(
+                                      color: RanTheme.dangerOf(context),
                                       fontSize: 12,
                                     ),
                                   ),
@@ -238,8 +238,8 @@ class _CreateOrderPageState extends ConsumerState<CreateOrderPage> {
                                     true)
                                   Text(
                                     'Catatan: ${inCart!['note']}',
-                                    style: const TextStyle(
-                                      color: RanTheme.muted,
+                                    style: TextStyle(
+                                      color: RanTheme.mutedOf(context),
                                       fontSize: 12,
                                     ),
                                   ),
@@ -422,7 +422,7 @@ class _CreateOrderPageState extends ConsumerState<CreateOrderPage> {
           child: Text(
             label,
             style: TextStyle(
-              color: sel ? Colors.white : RanTheme.ink,
+              color: sel ? Colors.white : RanTheme.inkOf(context),
               fontWeight: FontWeight.w700,
             ),
           ),

@@ -121,13 +121,13 @@ class MorePage extends ConsumerWidget {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFEAF3FF),
+                    color: RanTheme.tileTintOf(context),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: const Icon(Icons.analytics, color: RanTheme.accent),
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -137,12 +137,15 @@ class MorePage extends ConsumerWidget {
                       ),
                       Text(
                         'Semua outlet dan analitik lanjutan',
-                        style: TextStyle(color: RanTheme.muted, fontSize: 12),
+                        style: TextStyle(
+                          color: RanTheme.mutedOf(context),
+                          fontSize: 12,
+                        ),
                       ),
                     ],
                   ),
                 ),
-                const Icon(Icons.chevron_right, color: RanTheme.muted),
+                Icon(Icons.chevron_right, color: RanTheme.mutedOf(context)),
               ],
             ),
           );
@@ -158,7 +161,7 @@ class MorePage extends ConsumerWidget {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFEAF3FF),
+                  color: RanTheme.tileTintOf(context),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(t.$1, color: RanTheme.accent),
@@ -170,7 +173,7 @@ class MorePage extends ConsumerWidget {
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ),
-              const Icon(Icons.chevron_right, color: RanTheme.muted),
+              Icon(Icons.chevron_right, color: RanTheme.mutedOf(context)),
             ],
           ),
         );

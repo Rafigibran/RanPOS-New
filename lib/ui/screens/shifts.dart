@@ -292,7 +292,7 @@ class _ShiftsPageState extends ConsumerState<ShiftsPage> {
                             style: TextStyle(
                               color: (s['difference_minor'] as int) == 0
                                   ? RanTheme.green
-                                  : Colors.red,
+                                  : RanTheme.dangerOf(context),
                               fontWeight: FontWeight.w700,
                             ),
                           ),

@@ -74,8 +74,8 @@ class NotificationsPage extends ConsumerWidget {
                           ),
                           Text(
                             n['message'] as String,
-                            style: const TextStyle(
-                              color: RanTheme.muted,
+                            style: TextStyle(
+                              color: RanTheme.mutedOf(context),
                               fontSize: 13,
                             ),
                           ),

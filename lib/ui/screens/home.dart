@@ -224,8 +224,8 @@ class _HomePageState extends ConsumerState<HomePage> {
                               '${greeting()}, ${session?.name ?? 'Admin'}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: RanTheme.muted,
+                              style: TextStyle(
+                                color: RanTheme.mutedOf(context),
                                 fontSize: 13,
                               ),
                             ),
@@ -270,7 +270,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                   else ...[
                     Text(
                       tr('totalEarnings'),
-                      style: const TextStyle(color: RanTheme.muted),
+                      style: TextStyle(color: RanTheme.mutedOf(context)),
                     ),
                     const SizedBox(height: 4),
                     // Shrinks on narrow screens so long amounts never overflow.
@@ -290,8 +290,8 @@ class _HomePageState extends ConsumerState<HomePage> {
                     const SizedBox(height: 4),
                     Text(
                       '${periodOrders.length} transaksi pada periode ini',
-                      style: const TextStyle(
-                        color: RanTheme.muted,
+                      style: TextStyle(
+                        color: RanTheme.mutedOf(context),
                         fontSize: 12,
                       ),
                     ),
@@ -343,11 +343,6 @@ class _HomePageState extends ConsumerState<HomePage> {
                         ),
                       ),
                   ],
-                  const SizedBox(height: 4),
-                  Text(
-                    tr('savedOnDevice'),
-                    style: const TextStyle(color: RanTheme.green, fontSize: 12),
-                  ),
                   const SizedBox(height: 16),
                   Row(
                     children: [
@@ -446,7 +441,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                     RanCard(
                       child: Text(
                         tr('empty'),
-                        style: const TextStyle(color: RanTheme.muted),
+                        style: TextStyle(color: RanTheme.mutedOf(context)),
                       ),
                     )
                   else ...[
@@ -471,7 +466,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                                     ? tr('outOfStock')
                                     : tr('lowStock'),
                                 color: (it['stock_quantity'] as int) <= 0
-                                    ? Colors.red
+                                    ? RanTheme.dangerOf(context)
                                     : RanTheme.amber,
                                 icon: Icons.inventory_2_outlined,
                               ),
@@ -549,8 +544,8 @@ class _HomePageState extends ConsumerState<HomePage> {
                                     (o['order_type'] as String) == 'dine_in'
                                         ? tr('dineIn')
                                         : tr('takeaway'),
-                                    style: const TextStyle(
-                                      color: RanTheme.muted,
+                                    style: TextStyle(
+                                      color: RanTheme.mutedOf(context),
                                       fontSize: 12,
                                     ),
                                   ),

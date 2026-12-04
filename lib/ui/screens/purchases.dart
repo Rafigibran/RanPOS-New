@@ -216,9 +216,12 @@ class _PurchasesPageState extends ConsumerState<PurchasesPage> {
                 decoration: const InputDecoration(labelText: 'Alasan retur'),
               ),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 'Stok produk akan berkurang sesuai jumlah retur.',
-                style: TextStyle(color: RanTheme.muted, fontSize: 12),
+                style: TextStyle(
+                  color: RanTheme.mutedOf(context),
+                  fontSize: 12,
+                ),
               ),
             ],
           ),
@@ -382,16 +385,16 @@ class _PurchasesPageState extends ConsumerState<PurchasesPage> {
                                         .isNotEmpty)
                                       Text(
                                         s['phone'] as String,
-                                        style: const TextStyle(
-                                          color: RanTheme.muted,
+                                        style: TextStyle(
+                                          color: RanTheme.mutedOf(context),
                                         ),
                                       ),
                                     if ((s['address'] as String? ?? '')
                                         .isNotEmpty)
                                       Text(
                                         s['address'] as String,
-                                        style: const TextStyle(
-                                          color: RanTheme.muted,
+                                        style: TextStyle(
+                                          color: RanTheme.mutedOf(context),
                                         ),
                                       ),
                                     Text(
@@ -515,8 +518,10 @@ class _PurchasesPageState extends ConsumerState<PurchasesPage> {
 
   Widget _tabBtn(String label, int index) => ElevatedButton(
     style: ElevatedButton.styleFrom(
-      backgroundColor: _tab == index ? RanTheme.accent : Colors.white,
-      foregroundColor: _tab == index ? Colors.white : RanTheme.ink,
+      backgroundColor: _tab == index
+          ? RanTheme.accent
+          : Theme.of(context).colorScheme.surface,
+      foregroundColor: _tab == index ? Colors.white : RanTheme.inkOf(context),
     ),
     onPressed: () => setState(() => _tab = index),
     child: Text(label),

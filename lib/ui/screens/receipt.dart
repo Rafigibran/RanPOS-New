@@ -36,7 +36,13 @@ Future<void> showReceiptDialog(
       ? ''
       : '${created.day.toString().padLeft(2, '0')}/${created.month.toString().padLeft(2, '0')}/${created.year} '
             '${created.hour.toString().padLeft(2, '0')}:${created.minute.toString().padLeft(2, '0')}';
-  final mono = const TextStyle(fontFamily: 'monospace', fontSize: 13);
+  // Paper stays white in both modes, so its ink is fixed dark:
+  // theme text colours would be unreadable on white paper.
+  final mono = const TextStyle(
+    fontFamily: 'monospace',
+    fontSize: 13,
+    color: Colors.black,
+  );
 
   Widget line(String left, String right, {bool bold = false}) {
     final style = mono.copyWith(

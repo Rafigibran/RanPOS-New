@@ -142,9 +142,9 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
                         limits.maxOutlets,
                       ),
                     ),
-                    const Text(
+                    Text(
                       'Tidak ada iklan di aplikasi ini pada paket manapun.',
-                      style: TextStyle(color: RanTheme.muted),
+                      style: TextStyle(color: RanTheme.mutedOf(context)),
                     ),
                   ],
                 ),
@@ -166,7 +166,7 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
                       if (sub?['external_ref'] != null)
                         Text(
                           'Referensi: ${sub!['external_ref']}',
-                          style: const TextStyle(color: RanTheme.muted),
+                          style: TextStyle(color: RanTheme.mutedOf(context)),
                         ),
                       const SizedBox(height: 10),
                       SizedBox(
@@ -244,14 +244,6 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
                             child: ElevatedButton(
                               onPressed: _busy ? null : () => _upgrade(plan),
                               child: Text('Pilih ${planName(plan)}'),
-                            ),
-                          ),
-                        if (plan != PlanId.free)
-                          const Text(
-                            'Setelah memilih, tautan pembayaran dibuka di luar aplikasi. Paket baru aktif setelah pemilik mengonfirmasi pembayaran dengan PIN.',
-                            style: TextStyle(
-                              color: RanTheme.muted,
-                              fontSize: 12,
                             ),
                           ),
                       ],
