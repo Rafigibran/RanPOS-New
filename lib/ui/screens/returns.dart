@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/permissions.dart';
+import '../../core/plain_text.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -31,7 +32,6 @@ class _ReturnsPageState extends ConsumerState<ReturnsPage> {
     }
     var orderId = payable.first['id'] as String;
     final reason = TextEditingController();
-    final approver = TextEditingController();
     var method = 'cash';
     final ok = await showDialog<bool>(
       context: context,
@@ -60,13 +60,6 @@ class _ReturnsPageState extends ConsumerState<ReturnsPage> {
                   decoration: const InputDecoration(labelText: 'Alasan retur'),
                 ),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: approver,
-                  decoration: const InputDecoration(
-                    labelText: 'Disetujui oleh (Owner/Manager)',
-                  ),
-                ),
-                const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
                   initialValue: method,
                   decoration: const InputDecoration(
@@ -87,7 +80,105 @@ class _ReturnsPageState extends ConsumerState<ReturnsPage> {
                   onChanged: (v) => setDlg(() => method = v ?? 'cash'),
                 ),
                 const Text(
-                  'Retur penuh untuk transaksi yang dipilih. Stok dikembalikan otomatis.',
+                  'Pilih item dan jumlah yang diretur pada langkah berikutnya. Stok dikembalikan otomatis.',
+                  style: TextStyle(color: RanTheme.muted, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Lanjut'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || reason.text.trim().isEmpty) return;
+    final allItems = await repo.orderItems(orderId);
+    final chosen = await _pickReturnItems(allItems);
+    if (chosen == null || chosen.isEmpty) return;
+    final session = ref.read(currentSessionProvider);
+    final role =
+        session?.role ?? roleFromName(ref.read(staffSessionProvider)?['role']);
+    String? approvedBy;
+    if (!mounted) return;
+    if (!Permissions.canApproveReturn(role)) {
+      approvedBy = await askApproval(
+        context,
+        'Retur ini butuh persetujuan PIN Owner atau Manager.',
+      );
+      if (approvedBy == null) return;
+    }
+    try {
+      await pos.createReturn(
+        orderId: orderId,
+        items: chosen,
+        reason: reason.text.trim(),
+        refundMethod: method,
+        role: role,
+        approvedBy: approvedBy,
+      );
+      ref.read(refreshProvider.notifier).state++;
+      setState(() {});
+      if (mounted) {
+        showPlainMessage(context, 'Retur selesai, stok dikembalikan.');
+      }
+    } catch (e) {
+      if (mounted) {
+        showPlainMessage(context, e);
+      }
+    }
+  }
+
+  Future<List<Map<String, dynamic>>?> _pickReturnItems(
+    List<Map<String, dynamic>> items,
+  ) async {
+    final qtys = <String, int>{
+      for (final i in items) i['id'] as String: i['quantity'] as int,
+    };
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Item yang diretur'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final i in items)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${i['item_name']} (dibeli ${i['quantity']})',
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.remove_circle_outline),
+                        onPressed: () => setDlg(() {
+                          final q = (qtys[i['id'] as String] ?? 0) - 1;
+                          qtys[i['id'] as String] = q < 0 ? 0 : q;
+                        }),
+                      ),
+                      Text('${qtys[i['id'] as String] ?? 0}'),
+                      IconButton(
+                        icon: const Icon(Icons.add_circle_outline),
+                        onPressed: () => setDlg(() {
+                          final q = (qtys[i['id'] as String] ?? 0) + 1;
+                          final max = i['quantity'] as int;
+                          qtys[i['id'] as String] = q > max ? max : q;
+                        }),
+                      ),
+                    ],
+                  ),
+                const Text(
+                  'Jumlah 0 berarti item tidak diretur.',
                   style: TextStyle(color: RanTheme.muted, fontSize: 12),
                 ),
               ],
@@ -106,41 +197,17 @@ class _ReturnsPageState extends ConsumerState<ReturnsPage> {
         ),
       ),
     );
-    if (ok != true || reason.text.trim().isEmpty) return;
-    final items = await repo.orderItems(orderId);
-    final role = roleFromName(ref.read(staffSessionProvider)?['role']);
-    try {
-      await pos.createReturn(
-        orderId: orderId,
-        items: items
-            .map(
-              (i) => {
-                'menu_item_id': i['menu_item_id'],
-                'item_name': i['item_name'],
-                'qty': i['quantity'],
-                'price_minor': i['price_minor'],
-              },
-            )
-            .toList(),
-        reason: reason.text.trim(),
-        refundMethod: method,
-        role: role,
-        approvedBy: approver.text.trim().isEmpty ? null : approver.text.trim(),
-      );
-      ref.read(refreshProvider.notifier).state++;
-      setState(() {});
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Retur selesai, stok dikembalikan.')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$e')));
-      }
-    }
+    if (ok != true) return null;
+    return [
+      for (final i in items)
+        if ((qtys[i['id'] as String] ?? 0) > 0)
+          {
+            'menu_item_id': i['menu_item_id'],
+            'item_name': i['item_name'],
+            'qty': qtys[i['id'] as String],
+            'price_minor': i['price_minor'],
+          },
+    ];
   }
 
   @override
@@ -184,7 +251,7 @@ class _ReturnsPageState extends ConsumerState<ReturnsPage> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          'Retur ${r['created_at']}',
+                          'Retur ${formatDateText(DateTime.tryParse(r['created_at'] as String) ?? DateTime.now(), 'dd/mm/yyyy')}',
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         MoneyText(

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import '../core/l10n.dart';
 import '../core/money.dart';
+import '../core/plain_text.dart';
+import '../core/plans.dart';
+import '../data/auth_service.dart';
 import 'theme.dart';
 
 class RanCard extends StatelessWidget {
@@ -227,7 +230,15 @@ class MoneyText extends StatelessWidget {
 class EmptyState extends StatelessWidget {
   final String title;
   final String hint;
-  const EmptyState({super.key, required this.title, required this.hint});
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  const EmptyState({
+    super.key,
+    required this.title,
+    required this.hint,
+    this.actionLabel,
+    this.onAction,
+  });
   @override
   Widget build(BuildContext context) {
     return Center(
@@ -241,6 +252,7 @@ class EmptyState extends StatelessWidget {
             Text(
               title,
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              textAlign: TextAlign.center,
             ),
             const SizedBox(height: 6),
             Text(
@@ -248,9 +260,172 @@ class EmptyState extends StatelessWidget {
               textAlign: TextAlign.center,
               style: const TextStyle(color: RanTheme.muted),
             ),
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: 14),
+              ElevatedButton(onPressed: onAction, child: Text(actionLabel!)),
+            ],
           ],
         ),
       ),
     );
   }
+}
+
+/// Show a plain-language message. Technical errors are cleaned
+/// before they reach the user.
+void showPlainMessage(BuildContext context, Object error) {
+  ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(SnackBar(content: Text(cleanUserMessage(error))));
+}
+
+/// Confirm a destructive action. Returns true only when the user
+/// taps the confirm button.
+Future<bool> confirmAction(
+  BuildContext context, {
+  required String title,
+  required String message,
+  String confirmLabel = 'Hapus',
+}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Batal'),
+        ),
+        ElevatedButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(confirmLabel),
+        ),
+      ],
+    ),
+  );
+  return ok == true;
+}
+
+/// Ask an Owner or Manager to approve with their PIN. Returns the
+/// approver name, or null when approval is declined or the PIN is
+/// wrong. The approver name is a name only, never a typed-in claim.
+Future<String?> requestApproval(
+  BuildContext context, {
+  required String reason,
+}) async {
+  final pin = TextEditingController();
+  var wrong = false;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDlg) => AlertDialog(
+        title: const Text('Persetujuan pemilik'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(reason),
+            const SizedBox(height: 12),
+            TextField(
+              controller: pin,
+              keyboardType: TextInputType.number,
+              obscureText: true,
+              maxLength: 6,
+              decoration: const InputDecoration(
+                labelText: 'PIN Owner atau Manager',
+                counterText: '',
+              ),
+            ),
+            if (wrong)
+              const Text(
+                'PIN salah. Periksa lagi, lalu coba sekali lagi.',
+                style: TextStyle(color: RanTheme.scarlet, fontSize: 12),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final name = await AuthService().verifyApproverPin(
+                pin.text.trim(),
+              );
+              if (!ctx.mounted) return;
+              if (name == null) {
+                setDlg(() => wrong = true);
+                return;
+              }
+              _lastApprover = name;
+              Navigator.pop(ctx, true);
+            },
+            child: const Text('Setujui'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (ok != true) return null;
+  final name = _lastApprover;
+  _lastApprover = null;
+  return name;
+}
+
+String? _lastApprover;
+
+/// Combined helper: ask for approval and return the approver name.
+Future<String?> askApproval(BuildContext context, String reason) =>
+    requestApproval(context, reason: reason);
+
+/// Upgrade sheet for plan-gated features. It names the feature,
+/// shows the cheapest plan that unlocks it, and never claims a
+/// feature works when it is locked.
+Future<void> showPlanGateSheet(
+  BuildContext context, {
+  required String feature,
+  required PlanId requiredPlan,
+  required VoidCallback onViewPlans,
+}) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    builder: (ctx) => Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '$feature belum termasuk di paket kamu.',
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Fitur ini tersedia mulai paket ${planName(requiredPlan)}. Paket aktif kamu tetap bisa dipakai untuk semua fitur lainnya.',
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                onViewPlans();
+              },
+              child: const Text('Lihat paket'),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Nanti saja'),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }

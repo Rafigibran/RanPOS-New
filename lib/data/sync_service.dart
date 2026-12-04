@@ -34,16 +34,26 @@ class SyncService {
 
   String get configurationStatus {
     if (!supabaseConfigured) {
-      return 'Supabase belum terkonfigurasi. Jalankan build dengan --dart-define SUPABASE_URL dan SUPABASE_ANON_KEY, atau isi GitHub Secrets di CI.';
+      return 'Akun online belum disiapkan. Data tetap tersimpan di HP dan bisa dipakai tanpa internet.';
     }
     if (!SupabaseConfig.initialized) {
-      return 'Supabase terkonfigurasi di build, tetapi inisialisasi gagal. Periksa URL dan kunci di GitHub Secrets.';
+      return 'Akun online disiapkan, tetapi koneksi gagal. Periksa koneksi internet, lalu coba lagi.';
     }
-    return 'Supabase terhubung.';
+    return 'Akun online terhubung.';
   }
 
   Future<SyncResult> syncPending() async {
     if (!supabaseConfigured || !SupabaseConfig.initialized) {
+      final queue = await _pos.syncQueue();
+      final pending = queue.where((q) => q['status'] == 'pending').length;
+      if (pending > 0) {
+        await _pos.addNotification(
+          type: 'sync_pending',
+          title: 'Sinkronisasi tertunda',
+          message:
+              '$pending data menunggu dikirim. Data aman di HP ini dan akan dikirim saat akun online siap.',
+        );
+      }
       return const SyncResult(synced: 0, failed: 0, status: 'not_configured');
     }
     final client = SupabaseConfig.client;
@@ -51,6 +61,16 @@ class SyncService {
       return const SyncResult(synced: 0, failed: 0, status: 'not_configured');
     }
     if (!await isOnline) {
+      final queue = await _pos.syncQueue();
+      final pending = queue.where((q) => q['status'] == 'pending').length;
+      if (pending > 0) {
+        await _pos.addNotification(
+          type: 'sync_pending',
+          title: 'Sinkronisasi tertunda',
+          message:
+              '$pending data menunggu koneksi internet. Data aman di HP ini.',
+        );
+      }
       return const SyncResult(synced: 0, failed: 0, status: 'offline');
     }
     final queue = await _pos.syncQueue();

@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/l10n.dart';
+import '../../core/plain_text.dart';
 import '../../core/money.dart';
 import '../../data/db.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'order_detail.dart';
 
 class TablesPage extends ConsumerStatefulWidget {
   final String lang;
@@ -62,7 +64,7 @@ class _TablesPageState extends ConsumerState<TablesPage> {
       _refresh();
       setState(() {});
     } catch (e) {
-      _snack('$e');
+      _snack(cleanUserMessage(e));
     }
   }
 
@@ -174,7 +176,7 @@ class _TablesPageState extends ConsumerState<TablesPage> {
       _refresh();
       setState(() {});
     } catch (e) {
-      _snack('$e');
+      _snack(cleanUserMessage(e));
     }
   }
 
@@ -183,12 +185,35 @@ class _TablesPageState extends ConsumerState<TablesPage> {
     List<Map<String, dynamic>> floors,
     bool occupied,
   ) async {
+    final repo = ref.read(repoProvider);
+    final openOrder = occupied
+        ? await repo.openOrderForTable(table['id'] as String)
+        : null;
+    if (!mounted) return;
     final choice = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(table['label'] as String),
         content: Text('${table['capacity']} ${tr('guest')}'),
         actions: [
+          if (openOrder != null) ...[
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'order'),
+              child: const Text('Lihat pesanan'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'move'),
+              child: const Text('Pindah meja'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'merge'),
+              child: const Text('Gabung meja'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'split'),
+              child: const Text('Pisah tagihan'),
+            ),
+          ],
           TextButton(
             onPressed: () => Navigator.pop(ctx, 'edit'),
             child: Text(tr('edit')),
@@ -207,7 +232,25 @@ class _TablesPageState extends ConsumerState<TablesPage> {
         ],
       ),
     );
-    if (choice == 'edit') {
+    if (choice == 'order' && openOrder != null) {
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => OrderDetailPage(
+            lang: widget.lang,
+            orderId: openOrder['id'] as String,
+          ),
+        ),
+      );
+      _refresh();
+      setState(() {});
+    } else if (choice == 'move' && openOrder != null) {
+      await _moveOrder(table, openOrder);
+    } else if (choice == 'merge' && openOrder != null) {
+      await _mergeOrder(table, openOrder);
+    } else if (choice == 'split' && openOrder != null) {
+      await _splitOrder(openOrder);
+    } else if (choice == 'edit') {
       await _tableDialog(table: table, floors: floors);
     } else if (choice == 'delete') {
       if (occupied) {
@@ -219,9 +262,194 @@ class _TablesPageState extends ConsumerState<TablesPage> {
         _refresh();
         setState(() {});
       } catch (e) {
-        _snack('$e');
+        _snack(cleanUserMessage(e));
       }
     }
+  }
+
+  Future<void> _moveOrder(
+    Map<String, dynamic> table,
+    Map<String, dynamic> order,
+  ) async {
+    final repo = ref.read(repoProvider);
+    final tables = await repo.tables();
+    final occupied = await repo.occupiedTableIds();
+    final free = tables
+        .where((t) => t['id'] != table['id'] && !occupied.contains(t['id']))
+        .toList();
+    if (free.isEmpty) {
+      _snack('Tidak ada meja kosong untuk pindah.');
+      return;
+    }
+    String? targetId = free.first['id'] as String;
+    if (!mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Pindah meja'),
+          content: DropdownButtonFormField<String>(
+            initialValue: targetId,
+            items: [
+              for (final t in free)
+                DropdownMenuItem(
+                  value: t['id'] as String,
+                  child: Text(t['label'] as String),
+                ),
+            ],
+            onChanged: (v) => setDlg(() => targetId = v),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Pindah'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || targetId == null) return;
+    try {
+      await repo.moveOrderToTable(order['id'] as String, targetId);
+      _snack('Pesanan dipindah ke meja tujuan.');
+    } catch (e) {
+      _snack(cleanUserMessage(e));
+    }
+    _refresh();
+    setState(() {});
+  }
+
+  Future<void> _mergeOrder(
+    Map<String, dynamic> table,
+    Map<String, dynamic> order,
+  ) async {
+    final repo = ref.read(repoProvider);
+    final tables = await repo.tables();
+    final occupied = await repo.occupiedTableIds();
+    final others = <Map<String, dynamic>>[];
+    for (final t in tables) {
+      if (t['id'] == table['id'] || !occupied.contains(t['id'])) continue;
+      final other = await repo.openOrderForTable(t['id'] as String);
+      if (other != null) {
+        others.add({'table': t, 'order': other});
+      }
+    }
+    if (others.isEmpty) {
+      _snack('Tidak ada meja lain yang sedang dipakai.');
+      return;
+    }
+    Map<String, dynamic>? picked = others.first;
+    if (!mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Gabung meja'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Pesanan meja lain akan digabung ke meja ini.'),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<Map<String, dynamic>>(
+                initialValue: picked,
+                items: [
+                  for (final o in others)
+                    DropdownMenuItem(
+                      value: o,
+                      child: Text(
+                        (o['table'] as Map<String, dynamic>)['label'] as String,
+                      ),
+                    ),
+                ],
+                onChanged: (v) => setDlg(() => picked = v),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Gabung'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || picked == null) return;
+    try {
+      await repo.mergeOrders(
+        (picked!['order'] as Map<String, dynamic>)['id'] as String,
+        order['id'] as String,
+      );
+      _snack('Meja berhasil digabung.');
+    } catch (e) {
+      _snack(cleanUserMessage(e));
+    }
+    _refresh();
+    setState(() {});
+  }
+
+  Future<void> _splitOrder(Map<String, dynamic> order) async {
+    final repo = ref.read(repoProvider);
+    final items = await repo.orderItems(order['id'] as String);
+    if (!mounted) return;
+    final selected = <String>{};
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Pisah tagihan'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Pilih item yang dipisah ke tagihan baru.'),
+                for (final item in items)
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('${item['quantity']}x ${item['item_name']}'),
+                    value: selected.contains(item['id'] as String),
+                    onChanged: (v) => setDlg(() {
+                      if (v == true) {
+                        selected.add(item['id'] as String);
+                      } else {
+                        selected.remove(item['id'] as String);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Pisah'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || selected.isEmpty) return;
+    try {
+      await repo.splitOrder(order['id'] as String, selected.toList());
+      _snack('Tagihan berhasil dipisah.');
+    } catch (e) {
+      _snack(cleanUserMessage(e));
+    }
+    _refresh();
+    setState(() {});
   }
 
   @override

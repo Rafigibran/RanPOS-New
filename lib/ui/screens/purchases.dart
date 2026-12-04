@@ -13,6 +13,10 @@ class PurchasesPage extends ConsumerStatefulWidget {
 }
 
 class _PurchasesPageState extends ConsumerState<PurchasesPage> {
+  String _currencyCode = 'IDR';
+  String _currencySymbol = 'Rp';
+  String _money(int value) =>
+      formatMoney(value, _currencyCode, _currencySymbol);
   int _tab = 0;
 
   Future<void> _supplierDialog([Map<String, dynamic>? existing]) async {
@@ -117,7 +121,7 @@ class _PurchasesPageState extends ConsumerState<PurchasesPage> {
                       contentPadding: EdgeInsets.zero,
                       title: Text(p['name'] as String),
                       subtitle: Text(
-                        'Modal ${formatMoney(p['cost_minor'] as int? ?? 0, 'IDR', 'Rp')}',
+                        'Modal ${_money(p['cost_minor'] as int? ?? 0)}',
                       ),
                       value: selected.containsKey(p['id'] as String),
                       onChanged: (v) => setDlg(() {
@@ -162,6 +166,150 @@ class _PurchasesPageState extends ConsumerState<PurchasesPage> {
     setState(() {});
   }
 
+  String _poStatusLabel(String s) => switch (s) {
+    'received' => 'Diterima',
+    'paid' => 'Lunas',
+    'partially_paid' => 'Dibayar sebagian',
+    'ordered' => 'Dipesan',
+    _ => s,
+  };
+
+  Future<void> _supplierReturn(
+    Map<String, dynamic> supplier,
+    List<Map<String, dynamic>> products,
+  ) async {
+    final pos = ref.read(posProvider);
+    String? productId = products.isEmpty
+        ? null
+        : products.first['id'] as String;
+    final qtyCtrl = TextEditingController(text: '1');
+    final reasonCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text('Retur ke ${supplier['name']}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: productId,
+                decoration: const InputDecoration(labelText: 'Produk'),
+                items: [
+                  for (final p in products)
+                    DropdownMenuItem(
+                      value: p['id'] as String,
+                      child: Text(p['name'] as String),
+                    ),
+                ],
+                onChanged: (v) => setDlg(() => productId = v),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: qtyCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Jumlah'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: reasonCtrl,
+                decoration: const InputDecoration(labelText: 'Alasan retur'),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Stok produk akan berkurang sesuai jumlah retur.',
+                style: TextStyle(color: RanTheme.muted, fontSize: 12),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Simpan retur'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || productId == null) return;
+    if (!mounted) return;
+    if (reasonCtrl.text.trim().isEmpty) {
+      showPlainMessage(context, 'Isi alasan retur dulu.');
+      return;
+    }
+    final product = products.firstWhere((p) => p['id'] == productId);
+    try {
+      await pos.returnToSupplier(
+        supplierId: supplier['id'] as String,
+        reason: reasonCtrl.text.trim(),
+        items: [
+          {
+            'menu_item_id': productId,
+            'qty': parseIntInput(qtyCtrl.text),
+            'cost_minor': product['cost_minor'] as int? ?? 0,
+          },
+        ],
+      );
+      if (mounted) showPlainMessage(context, 'Retur supplier tersimpan.');
+    } catch (e) {
+      if (mounted) showPlainMessage(context, e);
+    }
+    ref.read(refreshProvider.notifier).state++;
+    setState(() {});
+  }
+
+  Future<void> _payPartial(Map<String, dynamic> po) async {
+    final pos = ref.read(posProvider);
+    final remaining = (po['total_minor'] as int) - (po['paid_minor'] as int);
+    final amountCtrl = TextEditingController(text: '$remaining');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Bayar supplier'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Sisa tagihan: ${_money(remaining)}'),
+            const SizedBox(height: 8),
+            TextField(
+              controller: amountCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Jumlah bayar (Rp)'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    if (!mounted) return;
+    final amount = parseIntInput(amountCtrl.text);
+    if (amount <= 0) {
+      showPlainMessage(context, 'Jumlah bayar harus lebih dari 0.');
+      return;
+    }
+    await pos.paySupplier(
+      po['supplier_id'] as String,
+      amount > remaining ? remaining : amount,
+      po['id'] as String,
+    );
+    ref.read(refreshProvider.notifier).state++;
+    setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.watch(refreshProvider);
@@ -170,6 +318,8 @@ class _PurchasesPageState extends ConsumerState<PurchasesPage> {
     final biz = ref.watch(businessProvider).value;
     final code = biz?['currency_code'] as String? ?? 'IDR';
     final symbol = biz?['currency_symbol'] as String? ?? 'Rp';
+    _currencyCode = code;
+    _currencySymbol = symbol;
     return Scaffold(
       appBar: AppBar(title: const Text('Supplier dan Pembelian')),
       body: FutureBuilder(
@@ -247,6 +397,12 @@ class _PurchasesPageState extends ConsumerState<PurchasesPage> {
                                     Text(
                                       'Utang: ${formatMoney(s['debt_minor'] as int, code, symbol)}',
                                     ),
+                                    const SizedBox(height: 6),
+                                    OutlinedButton(
+                                      onPressed: () =>
+                                          _supplierReturn(s, snap.data![2]),
+                                      child: const Text('Retur barang'),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -279,7 +435,9 @@ class _PurchasesPageState extends ConsumerState<PurchasesPage> {
                                           ),
                                         ),
                                         StatusChip(
-                                          label: po['status'] as String,
+                                          label: _poStatusLabel(
+                                            po['status'] as String,
+                                          ),
                                           color: RanTheme.blue,
                                           icon: Icons.shopping_bag,
                                         ),
@@ -317,20 +475,8 @@ class _PurchasesPageState extends ConsumerState<PurchasesPage> {
                                         const SizedBox(width: 8),
                                         Expanded(
                                           child: ElevatedButton(
-                                            onPressed: () async {
-                                              await pos.paySupplier(
-                                                po['supplier_id'] as String,
-                                                po['total_minor'] as int,
-                                                po['id'] as String,
-                                              );
-                                              ref
-                                                  .read(
-                                                    refreshProvider.notifier,
-                                                  )
-                                                  .state++;
-                                              setState(() {});
-                                            },
-                                            child: const Text('Bayar Lunas'),
+                                            onPressed: () => _payPartial(po),
+                                            child: const Text('Bayar'),
                                           ),
                                         ),
                                       ],

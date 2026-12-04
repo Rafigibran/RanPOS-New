@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/l10n.dart';
+import '../../core/plain_text.dart';
 import '../../core/money.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
@@ -82,6 +83,7 @@ class _CreateOrderPageState extends ConsumerState<CreateOrderPage> {
                     children: [
                       Expanded(child: _typeBtn(tr('dineIn'), 'dine_in')),
                       Expanded(child: _typeBtn(tr('takeaway'), 'takeaway')),
+                      Expanded(child: _typeBtn('Antar', 'delivery')),
                     ],
                   ),
                 ),
@@ -232,9 +234,59 @@ class _CreateOrderPageState extends ConsumerState<CreateOrderPage> {
                                       fontSize: 12,
                                     ),
                                   ),
+                                if ((inCart?['note'] as String?)?.isNotEmpty ==
+                                    true)
+                                  Text(
+                                    'Catatan: ${inCart!['note']}',
+                                    style: const TextStyle(
+                                      color: RanTheme.muted,
+                                      fontSize: 12,
+                                    ),
+                                  ),
                               ],
                             ),
                           ),
+                          if (qty > 0)
+                            IconButton(
+                              icon: const Icon(Icons.edit_note, size: 22),
+                              tooltip: 'Catatan dan topping',
+                              onPressed: () async {
+                                final noteCtrl = TextEditingController(
+                                  text: inCart?['note'] as String? ?? '',
+                                );
+                                final ok = await showDialog<bool>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: Text('Catatan: ${it['name']}'),
+                                    content: TextField(
+                                      controller: noteCtrl,
+                                      decoration: const InputDecoration(
+                                        labelText:
+                                            'Contoh: tanpa cabai, tambah keju',
+                                      ),
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, false),
+                                        child: const Text('Batal'),
+                                      ),
+                                      ElevatedButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, true),
+                                        child: const Text('Simpan'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (ok == true) {
+                                  setState(() {
+                                    _cart[it['id'] as String]!['note'] =
+                                        noteCtrl.text.trim();
+                                  });
+                                }
+                              },
+                            ),
                           if (qty == 0)
                             IconButton(
                               onPressed: out
@@ -336,9 +388,9 @@ class _CreateOrderPageState extends ConsumerState<CreateOrderPage> {
                               );
                             } catch (e) {
                               if (context.mounted) {
-                                ScaffoldMessenger.of(
-                                  context,
-                                ).showSnackBar(SnackBar(content: Text('$e')));
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(cleanUserMessage(e))),
+                                );
                               }
                               setState(() => _busy = false);
                             }

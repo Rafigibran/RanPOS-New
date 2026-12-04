@@ -1,7 +1,9 @@
 # RanPOS
 
 Offline-first point of sale, built with Flutter for Android.
-Android application ID: `com.rafdevplay.ranpos`
+Android application ID: `com.rafdevplay.ranpos`. Version
+`1.2.0+3` (putaran kedua): login dan hak akses, dapur F&B,
+cetak Bluetooth nyata, penghitung paket, voucher dan resep.
 
 Design follows the new 4-screen reference: blue header, soft blue
 background, white cards, blue primary buttons, 2-column product
@@ -9,7 +11,7 @@ grid, period filters, transaction report, finance report (P&L),
 and product management with total inventory value. Rebuilt with
 original code. No reference asset was copied.
 
-## Fase 1, what works
+## What works (v1.2.0)
 
 - Dashboard: daily, weekly and monthly revenue, transaction count,
   profit and turnover, sales chart data from real sales, best
@@ -36,8 +38,6 @@ original code. No reference asset was copied.
   goods receipt that updates stock and cost, direct purchase
   recording, supplier debt and payment, supplier returns,
   report per supplier.
-- Customers: CRUD, history, total purchases, groups, debt and
-  credit limit, basic loyalty points.
 - Cash and shifts: open shift with opening cash, close shift
   with counted cash versus system cash and difference, cash
   in and out with reasons, per shift and per cashier reports,
@@ -46,33 +46,57 @@ original code. No reference asset was copied.
   Owner or Manager approval, automatic stock return, history
   and value report.
 - Discounts and promos: percent and nominal promos, minimum
-  purchase, category scope, usage limits, usage history.
+  purchase, category scope, period, promo codes, BOGO,
+  usage limits, usage history, voucher codes that reduce
+  the sale total.
 - Reports: daily, weekly, monthly, yearly and custom periods,
   per product, category, cashier and outlet, gross and net
   profit, payment methods, purchases, returns, stock,
   customers, debt, expenses from cash movements, CSV export,
   Excel export for transactions, PDF export for finance
-  reports and receipts.
-- Staff and access: Owner, Manager, Cashier and Stock Keeper
-  roles, PIN sign-in, cost and finance visibility limits,
-  approval rules for discount, return and void, activity log
-  from in-app notifications.
+  reports and receipts, combined dashboard and combined
+  reports for BUSINESS only.
+- Customers: CRUD, history, total purchases, groups, debt and
+  credit limit, loyalty points, points exchanged for vouchers
+  that really reduce the sale total, debt payment with history.
+- Tables and kitchen (F&B): floors and tables, move and merge
+  tables, split bill, dine-in, takeaway and delivery, item
+  notes and simple toppings, kitchen display with new,
+  preparing, ready and done stages and shareable kitchen
+  tickets, simple recipes that reduce ingredient stock when
+  recipe data exists.
+- Staff and access: app login gate, first-owner setup, email
+  and password sign-in (online service when configured, local
+  database otherwise), staff PIN sign-in for offline use,
+  Owner, Manager, Cashier and Stock Keeper roles, active and
+  inactive accounts, PIN and password change, temporary lock
+  after 5 failed attempts with remaining time shown, automatic
+  app lock after idle, sign out and switch user, cost and
+  finance visibility limits, Owner or Manager PIN approval
+  for price changes, large discounts, voids and returns,
+  activity log and login history readable by the Owner,
+  account limits enforced per plan.
 - Receipts: configurable business name, address, phone, tax,
   transaction number, cashier, discounts and payment methods,
   reprint, WhatsApp, email and PDF. Bluetooth thermal printing
-  is settings only in Fase 1 and has not been verified on a
-  device, so it is never claimed as printed.
+  uses a real Bluetooth service (paired printers, saved
+  default printer, 58mm and 80mm paper, live connection
+  status) for STARTER and above; it has not been verified on
+  a real printer, so it is never claimed as printed.
 - Offline and sync: full offline operation on SQLite, local
   sync queue with idempotency keys, connection and sync
   status in the UI, manual and automatic sync when online,
   sync history, duplicate prevention on retry. Supabase is
   the sync target. When SUPABASE_URL and SUPABASE_ANON_KEY
   are not supplied at build time, the app runs fully offline
-  and sync reports not configured.
-- Security and backup: Supabase Auth email and password when
-  configured, staff PIN sessions offline, automatic app lock
-  is handled by the device, local JSON backup and restore,
-  optional Supabase Storage backup snapshot, data export.
+  and sync reports not configured. Round-2 tables (activity
+  log, vouchers, recipes, supplier returns, Bluetooth
+  printers) are stored locally only; the Supabase migration
+  in this repo still covers the phase-1 schema.
+- Security and backup: local JSON backup and restore,
+  optional server backup snapshot, data export, local
+  credential hashes (never plain text), owner setup on first
+  launch.
 - Settings: business profile, currency, tax, service charge,
   date and number formats from the device and currency,
   transaction numbering, payment methods, notifications,
@@ -80,8 +104,9 @@ original code. No reference asset was copied.
   stock policy, price rounding.
 - Languages: Indonesian, English, Japanese, Simplified
   Chinese, Spanish, Arabic (RTL). Device locale on first
-  launch, manual choice in Settings. New Fase 1 screens use
-  Indonesian labels; shared screens keep the 6 languages.
+  launch, manual choice in Settings. New screens use
+  Indonesian labels with id and en keys in `l10n.dart`;
+  other languages fall back to English.
 
 ## Subscription plans, no ads
 
@@ -101,24 +126,32 @@ There are no ads in this app on any plan.
   outlet pricing settings, staff across outlets, advanced
   analytics, priority support.
 
-Plan limits are enforced in the data service. When FREE
-reaches 50 products or 100 sales in a month, the app refuses
-the action with a clear upgrade message. Upgrade calls the
-Supabase Edge Function for SakuRupiah. See
-`docs/sakurupiah-setup.md`. The function is a stub until the
-official SakuRupiah endpoint is verified by the owner.
+Plan limits are enforced in the data service and visible on
+the Plans screen as usage counters (products, transactions
+this month, accounts, outlets). When FREE reaches 50 products
+or 100 sales in a month, the app refuses the action with a
+clear upgrade message. Paid features show an honest upgrade
+sheet instead of pretending to work. The upgrade flow runs
+end to end inside the app: pick a plan, request a payment
+link from the server function, open the link when one is
+returned, record a pending subscription, and activate with
+the Owner PIN after payment is confirmed outside the app.
+No fake success is ever shown. Until the server function is
+ready, the app shows a plain message and the owner-activation
+steps. Upgrade calls the server function for the payment
+provider. See `docs/sakurupiah-setup.md`. The function is a
+stub until the official endpoint is verified by the owner,
+and live payment is not verified.
 
 ## Deferred, honestly not included
 
-- F&B kitchen display and Kitchen Order Ticket, customer
-  display, dashboard widget, marketplace and accounting
-  integrations, stock prediction. Tables and dine-in from
-  the earlier RanPOS version are kept.
+- Customer display, dashboard widget, marketplace and
+  accounting integrations, stock prediction.
 - Bluetooth thermal printing on a real printer.
-- SakuRupiah live payments and webhook verification.
-- Supabase live sync against a real project, on-device
-  barcode scan, and on-device visual check. These need the
-  owner steps in `docs/SETUP_OWNER.md`.
+- Live payments and webhook verification.
+- Live sync against a real project, on-device barcode scan,
+  and on-device visual check. These need the owner steps in
+  `docs/SETUP_OWNER.md`.
 
 ## Money and data rules
 
@@ -162,7 +195,7 @@ app. Build-time values come only from `--dart-define`.
 The GitHub connector cannot write `.github/workflows/` files and
 cannot push binary template assets. So:
 
-1. Push this source to `Rafigibran/RanPOS-Restaurant` (main),
+1. Push this source to `Rafigibran/RanPOS-New` (main),
    without `.github/workflows/`.
 2. In the GitHub web UI, create `.github/workflows/flutter-ci.yml`
    and paste the exact contents of `docs/workflows/flutter-ci.yml`.

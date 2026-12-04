@@ -186,12 +186,13 @@ class ExportService {
   }
 }
 
-/// Bluetooth thermal printing is a settings surface plus an honest
-/// status only in Fase 1. No printer library has been verified on a
-/// real device, so the app never claims a receipt was printed over
-/// Bluetooth. PDF, share and reprint are the verified paths.
+/// Bluetooth printing is implemented in printer_service.dart with
+/// the device Bluetooth stack and the saved printer from the local
+/// database. It has not been verified on a real printer yet, so the
+/// printer settings screen always shows the live connection status
+/// and the app never claims a print happened without a device test.
 class BluetoothPrinterStatus {
   static const bool verifiedOnDevice = false;
   static const String statusMessage =
-      'Cetak Bluetooth belum terverifikasi di perangkat. Gunakan struk PDF atau bagikan struk digital. Pengaturan printer disimpan dan akan dipakai setelah printer terverifikasi.';
+      'Cetak Bluetooth belum diuji di printer sungguhan. Periksa status printer di Pengaturan Printer, lalu cetak satu struk percobaan.';
 }

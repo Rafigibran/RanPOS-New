@@ -20,6 +20,8 @@ class TxReportsPage extends ConsumerStatefulWidget {
 class _TxReportsPageState extends ConsumerState<TxReportsPage> {
   String _period = 'all';
   String _query = '';
+  DateTime? _customFrom;
+  DateTime? _customTo;
 
   (DateTime?, DateTime?, String) _range() {
     final now = DateTime.now();
@@ -31,9 +33,39 @@ class _TxReportsPageState extends ConsumerState<TxReportsPage> {
         return (now.subtract(const Duration(days: 7)), null, 'Minggu Ini');
       case 'month':
         return (DateTime(now.year, now.month, 1), null, 'Bulan Ini');
+      case 'year':
+        return (DateTime(now.year, 1, 1), null, 'Tahun Ini');
+      case 'custom':
+        return (_customFrom, _customTo, 'Periode khusus');
       default:
         return (null, null, 'Semua');
     }
+  }
+
+  Future<void> _pickCustom() async {
+    final from = await showDatePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+      initialDate: _customFrom ?? DateTime.now(),
+    );
+    if (from == null || !mounted) return;
+    final to = await showDatePicker(
+      context: context,
+      firstDate: from,
+      lastDate: DateTime.now().add(const Duration(days: 1)),
+      initialDate: _customTo ?? DateTime.now(),
+    );
+    if (to == null || !mounted) return;
+    setState(() {
+      _customFrom = DateTime(from.year, from.month, from.day);
+      _customTo = DateTime(
+        to.year,
+        to.month,
+        to.day,
+      ).add(const Duration(days: 1));
+      _period = 'custom';
+    });
   }
 
   @override
@@ -110,6 +142,8 @@ class _TxReportsPageState extends ConsumerState<TxReportsPage> {
                       ('today', 'Hari Ini'),
                       ('week', 'Minggu Ini'),
                       ('month', 'Bulan Ini'),
+                      ('year', 'Tahun Ini'),
+                      ('custom', 'Periode khusus'),
                     ])
                       ChoiceChip(
                         label: Text(p.$2),
@@ -120,7 +154,13 @@ class _TxReportsPageState extends ConsumerState<TxReportsPage> {
                               ? Colors.white
                               : RanTheme.accentDark,
                         ),
-                        onSelected: (_) => setState(() => _period = p.$1),
+                        onSelected: (_) {
+                          if (p.$1 == 'custom') {
+                            _pickCustom();
+                          } else {
+                            setState(() => _period = p.$1);
+                          }
+                        },
                       ),
                   ],
                 ),

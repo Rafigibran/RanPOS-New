@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/auth_logic.dart';
 import '../../core/cart.dart';
 import '../../core/l10n.dart';
 import '../../core/money.dart';
 import '../../core/permissions.dart';
+import '../../core/plain_text.dart';
 import '../../core/plans.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
@@ -29,11 +31,62 @@ class _PosPageState extends ConsumerState<PosPage> {
   int _discountPercent = 0;
   int _discountMinor = 0;
   String _approver = '';
+  String? _promoId;
+  String _promoCode = '';
+  int _promoDiscountMinor = 0;
+  String? _voucherId;
+  String _voucherCode = '';
+  int _voucherAmount = 0;
+  final _searchCtrl = TextEditingController();
+  String _currencyCode = 'IDR';
+  String _currencySymbol = 'Rp';
+  String _money(int value) =>
+      formatMoney(value, _currencyCode, _currencySymbol);
   String tr(String k) => L.t(widget.lang, k);
 
   StaffRole get _role {
+    final session = ref.read(currentSessionProvider);
+    if (session != null) return session.role;
     final s = ref.read(staffSessionProvider);
     return roleFromName(s?['role']);
+  }
+
+  void _resetDiscounts() {
+    _discountPercent = 0;
+    _discountMinor = 0;
+    _approver = '';
+    _promoId = null;
+    _promoCode = '';
+    _promoDiscountMinor = 0;
+    _voucherId = null;
+    _voucherCode = '';
+    _voucherAmount = 0;
+  }
+
+  int _effectivePrice(Map<String, dynamic> item, int qty) {
+    final base = item['price_minor'] as int;
+    final customerPrice = _customerId == null
+        ? null
+        : (item['customer_price_minor'] as int? ?? 0);
+    return effectiveUnitPrice(
+      basePriceMinor: base,
+      qty: qty,
+      qtyPriceJson: item['qty_price_json'] as String?,
+      customerGroupPriceMinor: customerPrice != null && customerPrice > 0
+          ? customerPrice
+          : null,
+    );
+  }
+
+  void _repriceCart() {
+    for (final entry in _cart.entries.toList()) {
+      final item = _meta[entry.key];
+      if (item == null) continue;
+      final price = _effectivePrice(item, entry.value.qty);
+      if (price != entry.value.unitPriceMinor) {
+        _cart[entry.key] = entry.value.copyWith(unitPriceMinor: price);
+      }
+    }
   }
 
   SaleTotals _totals(
@@ -46,6 +99,7 @@ class _PosPageState extends ConsumerState<PosPage> {
       lines: _cart.values.toList(),
       transactionDiscountPercent: _discountPercent,
       transactionDiscountMinor: _discountMinor,
+      extraDiscountMinor: _promoDiscountMinor + _voucherAmount,
       taxPercent: taxPercent,
       taxInclusive: taxInclusive,
       servicePercent: servicePercent,
@@ -58,10 +112,28 @@ class _PosPageState extends ConsumerState<PosPage> {
       context,
     ).push<String>(MaterialPageRoute(builder: (_) => const BarcodeScanPage()));
     if (code == null || code.isEmpty || !mounted) return;
-    setState(() => _query = code);
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('Barcode: $code')));
+    // An exact barcode match adds the product straight away, so an
+    // external scanner that types the code and presses Enter works
+    // the same way as the camera scan.
+    final items = await ref.read(repoProvider).menuItems();
+    final match = items
+        .where(
+          (i) =>
+              (i['barcode'] as String? ?? '').toLowerCase() ==
+              code.toLowerCase(),
+        )
+        .toList();
+    if (match.length == 1) {
+      _add(match.first);
+      if (mounted) {
+        showPlainMessage(context, '${match.first['name']} ditambahkan.');
+      }
+      return;
+    }
+    setState(() {
+      _query = code;
+      _searchCtrl.text = code;
+    });
   }
 
   Future<void> _hold() async {
@@ -82,11 +154,10 @@ class _PosPageState extends ConsumerState<PosPage> {
     setState(() {
       _cart.clear();
       _meta.clear();
+      _resetDiscounts();
     });
     if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Transaksi ditahan.')));
+      showPlainMessage(context, 'Transaksi ditahan.');
     }
   }
 
@@ -105,10 +176,38 @@ class _PosPageState extends ConsumerState<PosPage> {
                   shrinkWrap: true,
                   children: [
                     for (final h in held)
-                      ListTile(
-                        title: Text(h['created_at'] as String),
-                        subtitle: Text(h['note'] as String),
-                        onTap: () => Navigator.pop(ctx, h),
+                      Builder(
+                        builder: (_) {
+                          final raw =
+                              jsonDecode(h['cart_json'] as String) as List;
+                          var total = 0;
+                          var count = 0;
+                          for (final r in raw) {
+                            final m = r as Map<String, dynamic>;
+                            total +=
+                                (m['price_minor'] as int) * (m['qty'] as int) -
+                                (m['line_discount_minor'] as int? ?? 0);
+                            count += m['qty'] as int;
+                          }
+                          final created = DateTime.tryParse(
+                            h['created_at'] as String,
+                          );
+                          return ListTile(
+                            title: Text(
+                              created == null
+                                  ? '$count item'
+                                  : '${formatDateText(created, 'dd/mm/yyyy')} ${formatClock(created)} • $count item',
+                            ),
+                            subtitle: Text(
+                              [
+                                _money(total),
+                                if ((h['note'] as String).isNotEmpty)
+                                  h['note'] as String,
+                              ].join(' • '),
+                            ),
+                            onTap: () => Navigator.pop(ctx, h),
+                          );
+                        },
                       ),
                   ],
                 ),
@@ -150,10 +249,6 @@ class _PosPageState extends ConsumerState<PosPage> {
   Future<void> _discountDialog() async {
     final pct = TextEditingController(text: '$_discountPercent');
     final nominal = TextEditingController(text: '$_discountMinor');
-    final approver = TextEditingController(text: _approver);
-    final needsApproval =
-        !Permissions.canApproveDiscount(_role) &&
-        (_discountPercent > 0 || _discountMinor > 0);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -172,19 +267,11 @@ class _PosPageState extends ConsumerState<PosPage> {
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(labelText: 'Nominal (Rp)'),
             ),
-            if (!Permissions.canApproveDiscount(_role)) ...[
-              const SizedBox(height: 12),
-              TextField(
-                controller: approver,
-                decoration: const InputDecoration(
-                  labelText: 'Nama penyetuju (Owner/Manager)',
-                ),
-              ),
-              const Text(
-                'Diskon oleh kasir butuh persetujuan Owner atau Manager.',
-                style: TextStyle(color: RanTheme.muted, fontSize: 12),
-              ),
-            ],
+            const SizedBox(height: 8),
+            const Text(
+              'Diskon besar (di atas 20% atau di atas Rp50.000) butuh persetujuan PIN Owner atau Manager.',
+              style: TextStyle(color: RanTheme.muted, fontSize: 12),
+            ),
           ],
         ),
         actions: [
@@ -199,15 +286,120 @@ class _PosPageState extends ConsumerState<PosPage> {
         ],
       ),
     );
-    if (ok == true) {
-      setState(() {
-        _discountPercent = parseIntInput(pct.text).clamp(0, 100);
-        _discountMinor = parseIntInput(nominal.text);
-        _approver = approver.text.trim();
-      });
+    if (ok != true) return;
+    if (!mounted) return;
+    final pctValue = parseIntInput(pct.text).clamp(0, 100);
+    final nominalValue = parseIntInput(nominal.text);
+    final subtotal = _cart.values.fold<int>(
+      0,
+      (a, l) => a + l.gross - l.discount,
+    );
+    if (discountNeedsApproval(
+      subtotalMinor: subtotal,
+      percent: pctValue,
+      nominalMinor: nominalValue,
+    )) {
+      final approver = await askApproval(
+        context,
+        'Diskon ${pctValue > 0 ? '$pctValue%' : _money(nominalValue)} butuh persetujuan Owner atau Manager.',
+      );
+      if (approver == null) {
+        if (mounted) {
+          showPlainMessage(
+            context,
+            'Diskon besar dibatalkan karena tidak ada persetujuan.',
+          );
+        }
+        return;
+      }
+      _approver = approver;
     }
-    if (needsApproval) {
-      // Re-evaluate after dialog: approval is enforced at payment time.
+    setState(() {
+      _discountPercent = pctValue;
+      _discountMinor = nominalValue;
+    });
+  }
+
+  Future<void> _applyPromoCode(String code) async {
+    final pos = ref.read(posProvider);
+    final promo = await pos.promos();
+    final match = promo
+        .where(
+          (p) =>
+              (p['code'] as String? ?? '').toUpperCase() == code.toUpperCase(),
+        )
+        .toList();
+    if (match.isEmpty) {
+      if (mounted) showPlainMessage(context, 'Kode promo tidak ditemukan.');
+      return;
+    }
+    final subtotal = _cart.values.fold<int>(
+      0,
+      (a, l) => a + l.gross - l.discount,
+    );
+    final promoRow = match.first;
+    final int value;
+    if (promoRow['kind'] == 'bogo') {
+      value = pos.bogoDiscount([
+        for (final l in _cart.values)
+          {'qty': l.qty, 'unit_price_minor': l.unitPriceMinor},
+      ]);
+    } else {
+      value = pos.evaluatePromo(promoRow, subtotal);
+    }
+    if (value <= 0) {
+      if (mounted) {
+        showPlainMessage(
+          context,
+          'Kode promo tidak bisa dipakai untuk belanja ini. Periksa periode dan minimal belanja.',
+        );
+      }
+      return;
+    }
+    setState(() {
+      _promoId = match.first['id'] as String;
+      _promoCode = code.toUpperCase();
+      _promoDiscountMinor = value;
+    });
+    if (mounted) {
+      showPlainMessage(
+        context,
+        'Promo $_promoCode dipakai: potongan ${_money(value)}.',
+      );
+    }
+  }
+
+  Future<void> _applyVoucherCode(String code) async {
+    final pos = ref.read(posProvider);
+    final voucher = await pos.findVoucher(code);
+    if (voucher == null) {
+      if (mounted) showPlainMessage(context, 'Voucher tidak ditemukan.');
+      return;
+    }
+    final subtotal = _cart.values.fold<int>(
+      0,
+      (a, l) => a + l.gross - l.discount,
+    );
+    final value = pos.voucherValue(voucher, subtotal, DateTime.now());
+    if (value <= 0) {
+      if (mounted) {
+        showPlainMessage(
+          context,
+          'Voucher tidak bisa dipakai untuk belanja ini. Periksa masa berlaku dan minimal belanja.',
+        );
+      }
+      return;
+    }
+    setState(() {
+      _voucherId = voucher['id'] as String;
+      _voucherCode = code.toUpperCase();
+      _voucherAmount = value;
+    });
+    if (mounted) {
+      showPlainMessage(
+        context,
+        'Voucher $_voucherCode dipakai: potongan ${_money(value)}.',
+      );
     }
   }
 
@@ -225,26 +417,38 @@ class _PosPageState extends ConsumerState<PosPage> {
       servicePercent,
       roundingStep,
     );
-    if (!Permissions.canApproveDiscount(_role) &&
-        (totals.transactionDiscount > 0 || totals.lineDiscount > 0) &&
-        _approver.isEmpty) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Diskon butuh nama penyetuju Owner atau Manager.'),
-          ),
-        );
-      }
-      return;
+    final subtotal = _cart.values.fold<int>(
+      0,
+      (a, l) => a + l.gross - l.discount,
+    );
+    if (_approver.isEmpty &&
+        discountNeedsApproval(
+          subtotalMinor: subtotal,
+          percent: _discountPercent,
+          nominalMinor: _discountMinor,
+        )) {
+      final approver = await askApproval(
+        context,
+        'Diskon pada transaksi ini butuh persetujuan Owner atau Manager.',
+      );
+      if (approver == null) return;
+      _approver = approver;
     }
+    final settings = await ref.read(repoProvider).allSettings();
+    final methods = (settings['payment_methods'] ?? 'cash,qris,transfer,card')
+        .split(',')
+        .where((e) => e.isNotEmpty)
+        .toList();
     final parts = <Map<String, dynamic>>[];
     var cashGiven = 0;
+    if (!mounted) return;
     final paid = await showDialog<int?>(
       context: context,
       builder: (ctx) => _PaymentDialog(
         total: totals.total,
         code: code,
         symbol: symbol,
+        methods: methods.isEmpty ? ['cash'] : methods,
         onParts: (p, cash) {
           parts
             ..clear()
@@ -269,7 +473,7 @@ class _PosPageState extends ConsumerState<PosPage> {
           'stock_quantity': m['stock_quantity'],
         };
       }).toList();
-      final orderId = await ref
+      await ref
           .read(posProvider)
           .createSale(
             lines: lines,
@@ -282,16 +486,22 @@ class _PosPageState extends ConsumerState<PosPage> {
             roundingStep: roundingStep,
             customerId: _customerId,
             note: _note,
-            cashierName: ref.read(staffSessionProvider)?['name'] ?? 'Admin',
+            promoId: _promoId,
+            promoDiscountMinor: _promoDiscountMinor,
+            voucherId: _voucherId,
+            voucherAmount: _voucherAmount,
+            cashierName:
+                ref.read(currentSessionProvider)?.name ??
+                ref.read(staffSessionProvider)?['name'] ??
+                'Kasir',
           );
       ref.read(refreshProvider.notifier).state++;
       final change = calcChangeDue(paid: cashGiven, total: totals.total);
       setState(() {
         _cart.clear();
         _meta.clear();
-        _discountPercent = 0;
-        _discountMinor = 0;
         _note = '';
+        _resetDiscounts();
       });
       if (!mounted) return;
       await showDialog<void>(
@@ -299,9 +509,9 @@ class _PosPageState extends ConsumerState<PosPage> {
         builder: (ctx) => AlertDialog(
           title: const Text('Pembayaran berhasil'),
           content: Text(
-            'Nomor transaksi tersimpan (ID: ${orderId.substring(0, 8)}).'
+            'Transaksi tersimpan.'
             '${change > 0 ? ' Kembalian: ${formatMoney(change, code, symbol)}.' : ''}'
-            ' Struk PDF tersedia dari halaman Pesanan.',
+            ' Struk tersedia dari halaman Pesanan.',
           ),
           actions: [
             TextButton(
@@ -313,17 +523,35 @@ class _PosPageState extends ConsumerState<PosPage> {
       );
     } on PlanLimitException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        showPlainMessage(context, e);
+        await showPlanGateSheet(
           context,
-        ).showSnackBar(SnackBar(content: Text('$e')));
+          feature: 'Transaksi bulan ini',
+          requiredPlan: PlanId.starter,
+          onViewPlans: () => Navigator.of(context).pushNamed('/subscription'),
+        );
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$e')));
-      }
+      if (mounted) showPlainMessage(context, e);
     }
+  }
+
+  Future<void> _cancelCart() async {
+    if (_cart.isEmpty) return;
+    final ok = await confirmAction(
+      context,
+      title: 'Batalkan transaksi?',
+      message:
+          'Semua item di keranjang akan dihapus. Transaksi yang sudah dibayar tidak terpengaruh.',
+      confirmLabel: 'Ya, batalkan',
+    );
+    if (!ok) return;
+    setState(() {
+      _cart.clear();
+      _meta.clear();
+      _note = '';
+      _resetDiscounts();
+    });
   }
 
   @override
@@ -333,6 +561,8 @@ class _PosPageState extends ConsumerState<PosPage> {
     final biz = ref.watch(businessProvider).value;
     final code = biz?['currency_code'] as String? ?? 'IDR';
     final symbol = biz?['currency_symbol'] as String? ?? 'Rp';
+    _currencyCode = code;
+    _currencySymbol = symbol;
     final taxPercent = biz?['tax_percent'] as int? ?? 10;
     final taxInclusive = (biz?['tax_inclusive'] as int? ?? 0) == 1;
     final servicePercentFromBiz = biz?['service_percent'] as int? ?? 0;
@@ -361,7 +591,7 @@ class _PosPageState extends ConsumerState<PosPage> {
           repo.categories(),
           repo.customers(),
           ref.read(posProvider).getSetting('service_percent'),
-          ref.read(posProvider).getSetting('rounding_step'),
+          ref.read(posProvider).getSetting('round_total'),
         ]),
         builder: (context, snap) {
           if (!snap.hasData) {
@@ -374,7 +604,7 @@ class _PosPageState extends ConsumerState<PosPage> {
           final roundingSetting = snap.data![4] as String?;
           final servicePercent =
               int.tryParse(serviceSetting ?? '') ?? servicePercentFromBiz;
-          final roundingStep = int.tryParse(roundingSetting ?? '') ?? 1;
+          final roundingStep = roundingSetting == '1' ? 500 : 1;
           final filtered = items
               .where((i) => i['is_active'] == 1)
               .where((i) => _catId == null || i['category_id'] == _catId)
@@ -398,6 +628,7 @@ class _PosPageState extends ConsumerState<PosPage> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                 child: TextField(
+                  controller: _searchCtrl,
                   decoration: InputDecoration(
                     hintText: 'Cari menu, SKU, atau barcode',
                     prefixIcon: const Icon(Icons.search),
@@ -407,6 +638,25 @@ class _PosPageState extends ConsumerState<PosPage> {
                     ),
                   ),
                   onChanged: (v) => setState(() => _query = v),
+                  onSubmitted: (v) async {
+                    final items = await ref.read(repoProvider).menuItems();
+                    final q = v.trim().toLowerCase();
+                    final match = items
+                        .where(
+                          (i) =>
+                              (i['barcode'] as String? ?? '').toLowerCase() ==
+                                  q ||
+                              (i['sku'] as String? ?? '').toLowerCase() == q,
+                        )
+                        .toList();
+                    if (match.length == 1) {
+                      _add(match.first);
+                      setState(() {
+                        _query = '';
+                        _searchCtrl.clear();
+                      });
+                    }
+                  },
                 ),
               ),
               SizedBox(
@@ -453,7 +703,10 @@ class _PosPageState extends ConsumerState<PosPage> {
                               child: Text(c['name'] as String),
                             ),
                         ],
-                        onChanged: (v) => setState(() => _customerId = v),
+                        onChanged: (v) => setState(() {
+                          _customerId = v;
+                          _repriceCart();
+                        }),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -556,6 +809,10 @@ class _PosPageState extends ConsumerState<PosPage> {
                           onPressed: _hold,
                           child: const Text('Tahan'),
                         ),
+                        TextButton(
+                          onPressed: _cancelCart,
+                          child: const Text('Batal'),
+                        ),
                       ],
                     ),
                     Row(
@@ -582,7 +839,9 @@ class _PosPageState extends ConsumerState<PosPage> {
                     Text(
                       'Pajak ${formatMoney(totals.tax, code, symbol)}'
                       '${totals.service > 0 ? ', Layanan ${formatMoney(totals.service, code, symbol)}' : ''}'
-                      '${totals.transactionDiscount + totals.lineDiscount > 0 ? ', Diskon ${formatMoney(totals.transactionDiscount + totals.lineDiscount, code, symbol)}' : ''}',
+                      '${totals.transactionDiscount + totals.lineDiscount + totals.extraDiscount > 0 ? ', Diskon ${formatMoney(totals.transactionDiscount + totals.lineDiscount + totals.extraDiscount, code, symbol)}' : ''}'
+                      '${_promoCode.isNotEmpty ? ' • Promo $_promoCode' : ''}'
+                      '${_voucherCode.isNotEmpty ? ' • Voucher $_voucherCode' : ''}',
                       style: const TextStyle(
                         color: RanTheme.muted,
                         fontSize: 12,
@@ -633,6 +892,8 @@ class _PosPageState extends ConsumerState<PosPage> {
   Widget _productCard(Map<String, dynamic> it, String code, String symbol) {
     final stock = it['stock_quantity'] as int;
     final qty = _cart[it['id']]?.qty ?? 0;
+    final showCost = Permissions.canViewCost(_role);
+    final displayPrice = _effectivePrice(it, qty > 0 ? qty : 1);
     return RanCard(
       padding: const EdgeInsets.all(12),
       child: Column(
@@ -680,15 +941,15 @@ class _PosPageState extends ConsumerState<PosPage> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  MoneyText(
-                    it['price_minor'] as int,
-                    code: code,
-                    symbol: symbol,
-                  ),
-                  Text(
-                    'Modal ${formatMoney(it['cost_minor'] as int? ?? 0, code, symbol)}',
-                    style: const TextStyle(fontSize: 11, color: RanTheme.muted),
-                  ),
+                  MoneyText(displayPrice, code: code, symbol: symbol),
+                  if (showCost)
+                    Text(
+                      'Modal ${formatMoney(it['cost_minor'] as int? ?? 0, code, symbol)}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: RanTheme.muted,
+                      ),
+                    ),
                 ],
               ),
               if (qty == 0)
@@ -730,20 +991,19 @@ class _PosPageState extends ConsumerState<PosPage> {
 
   void _add(Map<String, dynamic> it) {
     if (it['stock_tracking'] == 1 && (it['stock_quantity'] as int) <= 0) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Stok habis.')));
+      showPlainMessage(context, 'Stok habis.');
       return;
     }
     setState(() {
       _meta[it['id'] as String] = it;
       final existing = _cart[it['id'] as String];
+      final nextQty = (existing?.qty ?? 0) + 1;
       _cart[it['id'] as String] = CartLine(
         itemId: it['id'] as String,
         name: it['name'] as String,
-        unitPriceMinor: it['price_minor'] as int,
+        unitPriceMinor: _effectivePrice(it, nextQty),
         costMinor: it['cost_minor'] as int? ?? 0,
-        qty: (existing?.qty ?? 0) + 1,
+        qty: nextQty,
         lineDiscountMinor: existing?.lineDiscountMinor ?? 0,
       );
     });
@@ -757,8 +1017,57 @@ class _PosPageState extends ConsumerState<PosPage> {
       if (next <= 0) {
         _cart.remove(it['id']);
       } else {
-        _cart[it['id'] as String] = existing.copyWith(qty: next);
+        _cart[it['id'] as String] = existing.copyWith(
+          qty: next,
+          unitPriceMinor: _effectivePrice(it, next),
+        );
       }
+    });
+  }
+
+  Future<void> _editLinePrice(CartLine line) async {
+    final priceCtrl = TextEditingController(
+      text: line.unitPriceMinor.toString(),
+    );
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Ubah harga ${line.name}'),
+        content: TextField(
+          controller: priceCtrl,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'Harga satuan (Rp)'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    if (!mounted) return;
+    final newPrice = parseIntInput(priceCtrl.text);
+    if (newPrice <= 0) {
+      showPlainMessage(context, 'Harga harus lebih dari 0.');
+      return;
+    }
+    if (newPrice != line.unitPriceMinor &&
+        !Permissions.canApproveDiscount(_role)) {
+      final approver = await askApproval(
+        context,
+        'Ubah harga ${line.name} menjadi ${_money(newPrice)} butuh persetujuan Owner atau Manager.',
+      );
+      if (approver == null) return;
+      _approver = approver;
+    }
+    setState(() {
+      _cart[line.itemId] = line.copyWith(unitPriceMinor: newPrice);
     });
   }
 
@@ -771,6 +1080,8 @@ class _PosPageState extends ConsumerState<PosPage> {
     int roundingStep,
   ) async {
     final noteCtrl = TextEditingController(text: _note);
+    final promoCtrl = TextEditingController(text: _promoCode);
+    final voucherCtrl = TextEditingController(text: _voucherCode);
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -802,10 +1113,15 @@ class _PosPageState extends ConsumerState<PosPage> {
                   for (final line in _cart.values)
                     ListTile(
                       contentPadding: EdgeInsets.zero,
+                      onTap: () async {
+                        Navigator.pop(ctx);
+                        await _editLinePrice(line);
+                      },
                       title: Text(line.name),
                       subtitle: Text(
                         '${formatMoney(line.unitPriceMinor, code, symbol)}'
-                        '${line.discount > 0 ? ' - Diskon ${formatMoney(line.discount, code, symbol)}' : ''}',
+                        '${line.discount > 0 ? ' - Diskon ${formatMoney(line.discount, code, symbol)}' : ''}'
+                        ' • Ketuk untuk ubah harga',
                       ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -850,6 +1166,50 @@ class _PosPageState extends ConsumerState<PosPage> {
                     onChanged: (v) => _note = v,
                   ),
                   const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: promoCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Kode promo',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton(
+                        onPressed: () async {
+                          final c = promoCtrl.text.trim();
+                          Navigator.pop(ctx);
+                          if (c.isNotEmpty) await _applyPromoCode(c);
+                        },
+                        child: const Text('Pakai'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: voucherCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Kode voucher',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton(
+                        onPressed: () async {
+                          final c = voucherCtrl.text.trim();
+                          Navigator.pop(ctx);
+                          if (c.isNotEmpty) await _applyVoucherCode(c);
+                        },
+                        child: const Text('Pakai'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   _sumRow(
                     'Subtotal',
                     formatMoney(totals.subtotal, code, symbol),
@@ -857,7 +1217,9 @@ class _PosPageState extends ConsumerState<PosPage> {
                   _sumRow(
                     'Diskon',
                     formatMoney(
-                      totals.lineDiscount + totals.transactionDiscount,
+                      totals.lineDiscount +
+                          totals.transactionDiscount +
+                          totals.extraDiscount,
                       code,
                       symbol,
                     ),
@@ -887,6 +1249,17 @@ class _PosPageState extends ConsumerState<PosPage> {
                       child: const Text('Bayar'),
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _cancelCart();
+                      },
+                      child: const Text('Batalkan transaksi'),
+                    ),
+                  ),
                   const SizedBox(height: 16),
                 ],
               ),
@@ -913,11 +1286,13 @@ class _PaymentDialog extends StatefulWidget {
   final int total;
   final String code;
   final String symbol;
+  final List<String> methods;
   final void Function(List<Map<String, dynamic>> parts, int cashGiven) onParts;
   const _PaymentDialog({
     required this.total,
     required this.code,
     required this.symbol,
+    required this.methods,
     required this.onParts,
   });
   @override
@@ -932,6 +1307,21 @@ class _PaymentDialogState extends State<_PaymentDialog> {
   final List<Map<String, dynamic>> _parts = [];
 
   int get _paid => _parts.fold(0, (a, p) => a + (p['amount_minor'] as int));
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.methods.isNotEmpty) _method = widget.methods.first;
+  }
+
+  String _methodLabel(String m) => switch (m) {
+    'cash' => 'Tunai',
+    'qris' => 'QRIS',
+    'transfer' => 'Transfer Bank',
+    'card' => 'Kartu',
+    'ewallet' => 'E-Wallet',
+    _ => m,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -954,15 +1344,9 @@ class _PaymentDialogState extends State<_PaymentDialog> {
             DropdownButtonFormField<String>(
               initialValue: _method,
               decoration: const InputDecoration(labelText: 'Metode'),
-              items: const [
-                DropdownMenuItem(value: 'cash', child: Text('Tunai')),
-                DropdownMenuItem(value: 'qris', child: Text('QRIS')),
-                DropdownMenuItem(
-                  value: 'transfer',
-                  child: Text('Transfer Bank'),
-                ),
-                DropdownMenuItem(value: 'card', child: Text('Kartu')),
-                DropdownMenuItem(value: 'ewallet', child: Text('E-Wallet')),
+              items: [
+                for (final m in widget.methods)
+                  DropdownMenuItem(value: m, child: Text(_methodLabel(m))),
               ],
               onChanged: (v) => setState(() => _method = v ?? 'cash'),
             ),
@@ -1026,7 +1410,7 @@ class _PaymentDialogState extends State<_PaymentDialog> {
               label: const Text('Tambah metode (split payment)'),
             ),
             const Text(
-              'QRIS, transfer, dan kartu dicatat sebagai pembayaran manual di Fase 1. Integrasi gateway otomatis belum live.',
+              'QRIS, transfer, dan kartu dicatat di sini. Periksa bukti pembayaran sebelum menutup transaksi.',
               style: TextStyle(color: RanTheme.muted, fontSize: 12),
             ),
           ],

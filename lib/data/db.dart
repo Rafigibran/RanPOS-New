@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
 const uuidGen = Uuid();
-const backupSchemaVersion = 2;
+const backupSchemaVersion = 3;
 
 /// Local SQLite database, the single source of truth for operations.
 /// Supabase is a sync target, never a blocker: when it is not
@@ -16,15 +16,22 @@ class RanDb {
     final dir = await getDatabasesPath();
     _db = await openDatabase(
       p.join(dir, 'ranpos.db'),
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
         await _createV1(db);
         await _createV2(db);
+        await _createV3(db);
+        await _addColumnsV2(db);
+        await _addColumnsV3(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await _createV2(db);
           await _addColumnsV2(db);
+        }
+        if (oldVersion < 3) {
+          await _createV3(db);
+          await _addColumnsV3(db);
         }
       },
     );
@@ -65,6 +72,72 @@ class RanDb {
     await add('business_profile', 'email', 'TEXT');
     await add('business_profile', 'receipt_footer', 'TEXT');
     await add('business_profile', 'logo_path', 'TEXT');
+  }
+
+  static Future<void> _addColumnsV3(Database db) async {
+    Future<void> add(String table, String column, String ddl) async {
+      final rows = await db.rawQuery('PRAGMA table_info($table)');
+      final exists = rows.any((r) => r['name'] == column);
+      if (!exists) {
+        await db.execute('ALTER TABLE $table ADD COLUMN $column $ddl');
+      }
+    }
+
+    await add('staff_users', 'password_hash', 'TEXT');
+    await add('staff_users', 'failed_attempts', 'INTEGER NOT NULL DEFAULT 0');
+    await add('staff_users', 'locked_until', 'TEXT');
+    await add('menu_items', 'batch_no', 'TEXT');
+    await add('menu_items', 'lot_no', 'TEXT');
+    await add('menu_items', 'expiry_date', 'TEXT');
+    await add('menu_items', 'location', 'TEXT');
+    await add(
+      'menu_items',
+      'customer_price_minor',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
+    await add('menu_items', 'qty_price_json', 'TEXT');
+    await add('orders', 'kitchen_status', "TEXT NOT NULL DEFAULT 'new'");
+    await add('orders', 'split_group', 'TEXT');
+    await add('restaurant_tables', 'merged_into_id', 'TEXT');
+  }
+
+  static Future<void> _createV3(Database db) async {
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS activity_log(id TEXT PRIMARY KEY, actor_name TEXT NOT NULL, actor_role TEXT, action TEXT NOT NULL, detail TEXT, created_at TEXT NOT NULL)',
+    );
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS login_attempts(id TEXT PRIMARY KEY, staff_id TEXT, identifier TEXT NOT NULL, success INTEGER NOT NULL, created_at TEXT NOT NULL)',
+    );
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS vouchers(id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, kind TEXT NOT NULL, value INTEGER NOT NULL, min_purchase_minor INTEGER NOT NULL DEFAULT 0, customer_id TEXT, usage_limit INTEGER, used_count INTEGER NOT NULL DEFAULT 0, expires_at TEXT, is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)',
+    );
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS voucher_uses(id TEXT PRIMARY KEY, voucher_id TEXT NOT NULL, customer_id TEXT, order_id TEXT, amount_minor INTEGER NOT NULL, created_at TEXT NOT NULL)',
+    );
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS recipes(id TEXT PRIMARY KEY, menu_item_id TEXT NOT NULL, ingredient_id TEXT NOT NULL, qty_per_portion INTEGER NOT NULL, created_at TEXT NOT NULL)',
+    );
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS supplier_returns(id TEXT PRIMARY KEY, supplier_id TEXT NOT NULL, purchase_order_id TEXT, reason TEXT NOT NULL, total_minor INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)',
+    );
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS supplier_return_items(id TEXT PRIMARY KEY, return_id TEXT NOT NULL, menu_item_id TEXT, item_name TEXT NOT NULL, qty INTEGER NOT NULL, cost_minor INTEGER NOT NULL)',
+    );
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS customer_payments(id TEXT PRIMARY KEY, customer_id TEXT NOT NULL, amount_minor INTEGER NOT NULL, method TEXT NOT NULL, note TEXT, created_at TEXT NOT NULL)',
+    );
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS outlet_prices(id TEXT PRIMARY KEY, outlet_id TEXT NOT NULL, menu_item_id TEXT NOT NULL, price_minor INTEGER NOT NULL, UNIQUE(outlet_id, menu_item_id))',
+    );
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS bluetooth_printers(id TEXT PRIMARY KEY, name TEXT NOT NULL, mac_address TEXT NOT NULL UNIQUE, paper_size TEXT NOT NULL DEFAULT \'58mm\', is_default INTEGER NOT NULL DEFAULT 0, last_used_at TEXT)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_log(created_at)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_login_created ON login_attempts(created_at)',
+    );
   }
 
   static Future<void> _createV1(Database db) async {

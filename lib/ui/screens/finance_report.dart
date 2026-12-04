@@ -19,6 +19,8 @@ class FinanceReportPage extends ConsumerStatefulWidget {
 
 class _FinanceReportPageState extends ConsumerState<FinanceReportPage> {
   String _period = 'month';
+  DateTime? _customFrom;
+  DateTime? _customTo;
 
   (DateTime?, DateTime?, String) _range() {
     final now = DateTime.now();
@@ -32,9 +34,37 @@ class _FinanceReportPageState extends ConsumerState<FinanceReportPage> {
         return (DateTime(now.year, 1, 1), now, 'Tahun Ini');
       case 'all':
         return (null, null, 'Semua');
+      case 'custom':
+        return (_customFrom, _customTo, 'Periode khusus');
       default:
         return (DateTime(now.year, now.month, 1), now, 'Bulan Ini');
     }
+  }
+
+  Future<void> _pickCustom() async {
+    final from = await showDatePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+      initialDate: _customFrom ?? DateTime.now(),
+    );
+    if (from == null || !mounted) return;
+    final to = await showDatePicker(
+      context: context,
+      firstDate: from,
+      lastDate: DateTime.now().add(const Duration(days: 1)),
+      initialDate: _customTo ?? DateTime.now(),
+    );
+    if (to == null || !mounted) return;
+    setState(() {
+      _customFrom = DateTime(from.year, from.month, from.day);
+      _customTo = DateTime(
+        to.year,
+        to.month,
+        to.day,
+      ).add(const Duration(days: 1));
+      _period = 'custom';
+    });
   }
 
   @override
@@ -91,6 +121,7 @@ class _FinanceReportPageState extends ConsumerState<FinanceReportPage> {
                       ('month', 'Bulan Ini'),
                       ('year', 'Tahun Ini'),
                       ('all', 'Semua'),
+                      ('custom', 'Periode khusus'),
                     ])
                       ChoiceChip(
                         label: Text(p.$2),
@@ -101,7 +132,13 @@ class _FinanceReportPageState extends ConsumerState<FinanceReportPage> {
                               ? Colors.white
                               : RanTheme.accentDark,
                         ),
-                        onSelected: (_) => setState(() => _period = p.$1),
+                        onSelected: (_) {
+                          if (p.$1 == 'custom') {
+                            _pickCustom();
+                          } else {
+                            setState(() => _period = p.$1);
+                          }
+                        },
                       ),
                   ],
                 ),

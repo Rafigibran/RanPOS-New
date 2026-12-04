@@ -2,7 +2,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../core/cart.dart';
 import '../../core/money.dart';
+import '../../core/plain_text.dart';
 import '../../core/permissions.dart';
 import '../../core/plans.dart';
 import '../../data/db.dart';
@@ -40,7 +42,7 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
         if (mounted) {
           ScaffoldMessenger.of(
             context,
-          ).showSnackBar(SnackBar(content: Text('$e')));
+          ).showSnackBar(SnackBar(content: Text(cleanUserMessage(e))));
         }
         return;
       }
@@ -86,6 +88,25 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
           ? ''
           : disp(existing['wholesale_minor'] as int? ?? 0),
     );
+    final customerPrice = TextEditingController(
+      text: existing == null
+          ? ''
+          : disp(existing['customer_price_minor'] as int? ?? 0),
+    );
+    final batchNo = TextEditingController(
+      text: existing?['batch_no'] as String? ?? '',
+    );
+    final lotNo = TextEditingController(
+      text: existing?['lot_no'] as String? ?? '',
+    );
+    final expiry = TextEditingController(
+      text: existing?['expiry_date'] as String? ?? '',
+    );
+    final location = TextEditingController(
+      text: existing?['location'] as String? ?? '',
+    );
+    final tierMin = TextEditingController(text: '');
+    final tierPrice = TextEditingController(text: '');
     final stock = TextEditingController(
       text: existing == null ? '10' : '${existing['stock_quantity']}',
     );
@@ -190,6 +211,87 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
                     'Harga modal hanya terlihat untuk Owner dan Manager.',
                     style: TextStyle(color: RanTheme.muted, fontSize: 12),
                   ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: batchNo,
+                        decoration: const InputDecoration(
+                          labelText: 'Nomor batch',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: lotNo,
+                        decoration: const InputDecoration(
+                          labelText: 'Nomor lot',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: expiry,
+                        decoration: const InputDecoration(
+                          labelText: 'Kadaluarsa (yyyy-mm-dd)',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: location,
+                        decoration: const InputDecoration(
+                          labelText: 'Lokasi simpan',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: customerPrice,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: 'Harga pelanggan khusus ($code, opsional)',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: tierMin,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Jumlah min. grosir',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: tierPrice,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Harga per jumlah min.',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Bila jumlah beli mencapai jumlah minimum, harga tier dipakai di kasir.',
+                  style: TextStyle(color: RanTheme.muted, fontSize: 12),
+                ),
                 DropdownButtonFormField<String?>(
                   initialValue: catId,
                   decoration: const InputDecoration(labelText: 'Kategori'),
@@ -252,6 +354,8 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
     if (ok != true || name.text.trim().isEmpty) return;
     final oldPrice = existing?['price_minor'] as int? ?? 0;
     final newPrice = toMinor(price.text);
+    final tierMinValue = parseIntInput(tierMin.text);
+    final tierPriceValue = toMinor(tierPrice.text);
     final row = {
       'id': existing?['id'] ?? newId(),
       'category_id': catId,
@@ -276,6 +380,14 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
           : (existing?['wholesale_minor'] as int? ?? 0),
       'variant_name': variant.text.trim(),
       'photo_path': photoPath,
+      'batch_no': batchNo.text.trim().isEmpty ? null : batchNo.text.trim(),
+      'lot_no': lotNo.text.trim().isEmpty ? null : lotNo.text.trim(),
+      'expiry_date': expiry.text.trim().isEmpty ? null : expiry.text.trim(),
+      'location': location.text.trim().isEmpty ? null : location.text.trim(),
+      'customer_price_minor': toMinor(customerPrice.text),
+      'qty_price_json': tierMinValue > 0 && tierPriceValue > 0
+          ? encodeQtyTier(tierMinValue, tierPriceValue)
+          : (existing?['qty_price_json'] as String?),
     };
     await repo.upsertMenuItem(row);
     if (existing != null) {
@@ -290,6 +402,203 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
     setState(() {});
   }
 
+  Future<void> _recipes(Map<String, dynamic> product) async {
+    final pos = ref.read(posProvider);
+    final repo = ref.read(repoProvider);
+    final all = await repo.menuItems();
+    final candidates = all.where((i) => i['id'] != product['id']).toList();
+    final existing = await pos.recipesFor(product['id'] as String);
+    if (!mounted) return;
+    final rows = <Map<String, dynamic>>[
+      for (final r in existing)
+        {
+          'ingredient_id': r['ingredient_id'],
+          'qty': TextEditingController(text: '${r['qty_per_portion']}'),
+        },
+    ];
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text('Resep: ${product['name']}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Setiap porsi yang terjual mengurangi stok bahan di bawah ini. Bila tidak ada bahan, resep kosong dan stok produk sendiri yang berkurang.',
+                  style: TextStyle(color: RanTheme.muted, fontSize: 12),
+                ),
+                const SizedBox(height: 8),
+                for (var i = 0; i < rows.length; i++)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: rows[i]['ingredient_id'] as String?,
+                          items: [
+                            for (final c in candidates)
+                              DropdownMenuItem(
+                                value: c['id'] as String,
+                                child: Text(c['name'] as String),
+                              ),
+                          ],
+                          onChanged: (v) =>
+                              setDlg(() => rows[i]['ingredient_id'] = v),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 70,
+                        child: TextField(
+                          controller: rows[i]['qty'] as TextEditingController,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Jumlah',
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () => setDlg(() => rows.removeAt(i)),
+                      ),
+                    ],
+                  ),
+                TextButton.icon(
+                  onPressed: () => setDlg(
+                    () => rows.add({
+                      'ingredient_id': candidates.isEmpty
+                          ? null
+                          : candidates.first['id'],
+                      'qty': TextEditingController(text: '1'),
+                    }),
+                  ),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Tambah bahan'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Simpan'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final lines = <Map<String, dynamic>>[];
+    for (final r in rows) {
+      final id = r['ingredient_id'] as String?;
+      final qty = parseIntInput((r['qty'] as TextEditingController).text);
+      if (id != null && qty > 0) {
+        lines.add({'ingredient_id': id, 'qty_per_portion': qty});
+      }
+    }
+    await pos.setRecipes(product['id'] as String, lines);
+    if (mounted) showPlainMessage(context, 'Resep tersimpan.');
+  }
+
+  Future<void> _importCsv() async {
+    final textCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Impor produk dari CSV'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Tempel isi file CSV dengan kolom: nama, sku, barcode, kategori, harga, modal, stok, satuan, merek. Baris pertama boleh judul kolom.',
+                style: TextStyle(color: RanTheme.muted, fontSize: 12),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: textCtrl,
+                maxLines: 10,
+                decoration: const InputDecoration(
+                  labelText: 'Isi CSV',
+                  alignLabelWithHint: true,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Impor'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final pos = ref.read(posProvider);
+    final repo = ref.read(repoProvider);
+    var imported = 0;
+    var skipped = 0;
+    for (final rawLine in textCtrl.text.split('\n')) {
+      final line = rawLine.trim();
+      if (line.isEmpty) continue;
+      final cells = line
+          .split(',')
+          .map((c) => c.trim().replaceAll('"', ''))
+          .toList();
+      if (cells.isEmpty) continue;
+      final name = cells[0];
+      if (name.isEmpty || name.toLowerCase() == 'name') continue;
+      try {
+        await pos.checkProductLimit();
+      } on PlanLimitException {
+        skipped++;
+        continue;
+      }
+      int at(int i) => cells.length > i ? parseIntInput(cells[i]) : 0;
+      await repo.upsertMenuItem({
+        'id': newId(),
+        'category_id': null,
+        'name': name,
+        'description': '',
+        'price_minor': at(4),
+        'sku': cells.length > 1 && cells[1].isNotEmpty ? cells[1] : null,
+        'is_active': 1,
+        'stock_tracking': 1,
+        'stock_quantity': at(6),
+        'low_stock_threshold': 5,
+        'created_at': nowIso(),
+        'updated_at': nowIso(),
+        'brand': cells.length > 8 ? cells[8] : '',
+        'barcode': cells.length > 2 && cells[2].isNotEmpty ? cells[2] : null,
+        'unit': cells.length > 7 && cells[7].isNotEmpty ? cells[7] : 'pcs',
+        'cost_minor': at(5),
+        'wholesale_minor': 0,
+        'variant_name': '',
+        'photo_path': null,
+      });
+      imported++;
+    }
+    ref.read(refreshProvider.notifier).state++;
+    setState(() {});
+    if (mounted) {
+      showPlainMessage(
+        context,
+        'Impor selesai: $imported produk masuk${skipped > 0 ? ', $skipped dilewati karena batas paket' : ''}.',
+      );
+    }
+  }
+
   Future<void> _duplicate(Map<String, dynamic> it) async {
     final pos = ref.read(posProvider);
     try {
@@ -298,7 +607,7 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('$e')));
+        ).showSnackBar(SnackBar(content: Text(cleanUserMessage(e))));
       }
       return;
     }
@@ -335,6 +644,11 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
         ),
         actions: [
           IconButton(
+            icon: const Icon(Icons.upload),
+            tooltip: 'Impor CSV',
+            onPressed: _importCsv,
+          ),
+          IconButton(
             icon: const Icon(Icons.download),
             tooltip: 'Ekspor CSV',
             onPressed: () async {
@@ -342,9 +656,7 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
                 await repo.menuItems(),
               );
               if (context.mounted) {
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(SnackBar(content: Text('CSV: $path')));
+                showPlainMessage(context, 'File CSV tersimpan: $path');
               }
             },
           ),
@@ -529,6 +841,26 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
                                           fontSize: 12,
                                         ),
                                       ),
+                                      if ((it['location'] as String?)
+                                              ?.isNotEmpty ==
+                                          true)
+                                        Text(
+                                          'Lokasi: ${it['location']}',
+                                          style: const TextStyle(
+                                            color: RanTheme.muted,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      if ((it['expiry_date'] as String?)
+                                              ?.isNotEmpty ==
+                                          true)
+                                        Text(
+                                          'Kadaluarsa: ${it['expiry_date']}',
+                                          style: const TextStyle(
+                                            color: RanTheme.muted,
+                                            fontSize: 12,
+                                          ),
+                                        ),
                                       if (Permissions.canViewCost(_role))
                                         Text(
                                           'Modal: ${formatMoney(it['cost_minor'] as int? ?? 0, code, symbol)}',
@@ -551,6 +883,14 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
                                     Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
+                                        IconButton(
+                                          icon: const Icon(
+                                            Icons.restaurant_menu,
+                                            size: 18,
+                                          ),
+                                          tooltip: 'Resep',
+                                          onPressed: () => _recipes(it),
+                                        ),
                                         IconButton(
                                           icon: const Icon(
                                             Icons.copy,

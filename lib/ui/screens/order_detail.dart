@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/l10n.dart';
+import '../../core/permissions.dart';
+import '../../core/plain_text.dart';
 import '../../core/money.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
@@ -98,7 +100,7 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
       setState(() {});
     } catch (e) {
       if (!mounted) return;
-      messenger.showSnackBar(SnackBar(content: Text('$e')));
+      messenger.showSnackBar(SnackBar(content: Text(cleanUserMessage(e))));
     }
   }
 
@@ -365,15 +367,51 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
                             setState(() {});
                           } catch (e) {
                             if (context.mounted) {
-                              ScaffoldMessenger.of(
-                                context,
-                              ).showSnackBar(SnackBar(content: Text('$e')));
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(cleanUserMessage(e))),
+                              );
                             }
                           }
                         }
                       },
                       icon: const Icon(Icons.add),
                       label: Text('+ ${tr('addItem')}'),
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                if (editable)
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final stages = ['new', 'preparing', 'ready', 'done'];
+                        final labels = {
+                          'new': 'Baru',
+                          'preparing': 'Diproses',
+                          'ready': 'Siap',
+                          'done': 'Selesai',
+                        };
+                        final current =
+                            (order['kitchen_status'] as String?) ?? 'new';
+                        final next =
+                            stages[(stages.indexOf(current) + 1).clamp(
+                              0,
+                              stages.length - 1,
+                            )];
+                        await repo.setKitchenStatus(widget.orderId, next);
+                        ref.read(refreshProvider.notifier).state++;
+                        setState(() {});
+                        if (context.mounted) {
+                          showPlainMessage(
+                            context,
+                            'Status dapur: ${labels[next]}.',
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.soup_kitchen),
+                      label: Text(
+                        'Status dapur: ${{'new': 'Baru', 'preparing': 'Diproses', 'ready': 'Siap', 'done': 'Selesai'}[(order['kitchen_status'] as String?) ?? 'new']} (ketuk untuk lanjut)',
+                      ),
                     ),
                   ),
                 const SizedBox(height: 12),
@@ -426,6 +464,16 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
                         final hasPaid = payments.any(
                           (p) => p['status'] == 'confirmed',
                         );
+                        final session = ref.read(currentSessionProvider);
+                        if (session == null ||
+                            !Permissions.canApproveDiscount(session.role)) {
+                          final approver = await askApproval(
+                            context,
+                            'Membatalkan transaksi ini butuh persetujuan PIN Owner atau Manager.',
+                          );
+                          if (approver == null) return;
+                        }
+                        if (!context.mounted) return;
                         final ok = await showDialog<bool>(
                           context: context,
                           builder: (ctx) => AlertDialog(
@@ -471,7 +519,9 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
                           setState(() {});
                         } catch (e) {
                           if (!mounted) return;
-                          messenger.showSnackBar(SnackBar(content: Text('$e')));
+                          messenger.showSnackBar(
+                            SnackBar(content: Text(cleanUserMessage(e))),
+                          );
                         }
                       },
                       child: Text(

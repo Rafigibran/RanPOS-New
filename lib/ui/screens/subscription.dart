@@ -2,12 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/money.dart';
+import '../../core/permissions.dart';
 import '../../core/plans.dart';
 import '../../data/sakurupiah_service.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
+/// Subscription plans with visible usage counters and plan-limit
+/// enforcement. Upgrade flow: choose a plan, request a payment
+/// link from the server, open it, record a pending subscription,
+/// and activate only after the owner confirms payment outside
+/// the app with an Owner or Manager PIN. No fake success is ever
+/// shown: until activation, the old plan stays active.
 class SubscriptionPage extends ConsumerStatefulWidget {
   const SubscriptionPage({super.key});
   @override
@@ -22,54 +29,76 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
     setState(() => _busy = true);
     try {
       final result = await SakuRupiahService().createSubscription(plan);
+      await ref
+          .read(posProvider)
+          .recordPendingSubscription(plan, result.reference);
+      ref.read(refreshProvider.notifier).state++;
       final url = result.paymentUrl;
       if (url != null && url.isNotEmpty) {
         await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
         if (mounted) {
-          ScaffoldMessenger.of(
+          showPlainMessage(
             context,
-          ).showSnackBar(SnackBar(content: Text(result.message)));
-        }
-      } else {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                '${result.message} Referensi: ${result.reference ?? '-'}',
-              ),
-            ),
+            'Tautan pembayaran dibuka. Setelah pembayaran selesai, kembali ke halaman ini dan minta pemilik mengaktifkan paket dengan PIN.',
           );
         }
+      } else if (mounted) {
+        showPlainMessage(
+          context,
+          'Pembayaran dicatat sebagai tertunda. Minta pemilik mengaktifkan paket dengan PIN setelah pembayaran dikonfirmasi.',
+        );
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$e')));
-      }
+      if (mounted) showPlainMessage(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    setState(() => _busy = false);
   }
+
+  Future<void> _activatePending(PlanId plan) async {
+    final session = ref.read(currentSessionProvider);
+    if (session == null || !Permissions.canApproveDiscount(session.role)) {
+      showPlainMessage(
+        context,
+        'Aktivasi paket hanya bisa dilakukan pemilik atau manager.',
+      );
+      return;
+    }
+    final approver = await askApproval(
+      context,
+      'Aktifkan paket ${planName(plan)}? Pastikan pembayaran sudah diterima sebelum menyetujui.',
+    );
+    if (approver == null || !mounted) return;
+    await ref.read(posProvider).activatePlan(plan, approver);
+    ref.read(refreshProvider.notifier).state++;
+    if (mounted) {
+      showPlainMessage(context, 'Paket ${planName(plan)} sudah aktif.');
+    }
+  }
+
+  String _usageLine(String label, int used, int? max) =>
+      max == null ? '$label: $used (tanpa batas)' : '$label: $used dari $max';
 
   @override
   Widget build(BuildContext context) {
     ref.watch(refreshProvider);
     final pos = ref.watch(posProvider);
+    final session = ref.watch(currentSessionProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Paket dan Langganan')),
       body: FutureBuilder(
-        future: Future.wait([
-          pos.currentPlan(),
-          pos.activeProductCount(),
-          pos.salesThisMonth(),
-        ]),
+        future: pos.subscriptionUsage(),
         builder: (context, snap) {
           if (!snap.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
-          final current = snap.data![0] as PlanId;
-          final products = snap.data![1] as int;
-          final sales = snap.data![2] as int;
+          final usage = snap.data!;
+          final current = usage['plan'] as PlanId;
+          final limits = usage['limits'] as PlanLimits;
+          final sub = usage['subscription'] as Map<String, dynamic>?;
+          final pendingPlan = sub != null && sub['status'] == 'pending'
+              ? planFromName(sub['plan'] as String?)
+              : null;
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -84,8 +113,35 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
                         fontSize: 17,
                       ),
                     ),
-                    Text('Produk aktif: $products'),
-                    Text('Transaksi bulan ini: $sales'),
+                    const SizedBox(height: 6),
+                    Text(
+                      _usageLine(
+                        'Produk aktif',
+                        usage['products'] as int,
+                        limits.maxProducts,
+                      ),
+                    ),
+                    Text(
+                      _usageLine(
+                        'Transaksi bulan ini',
+                        usage['salesThisMonth'] as int,
+                        limits.maxTransactionsPerMonth,
+                      ),
+                    ),
+                    Text(
+                      _usageLine(
+                        'Akun',
+                        usage['accounts'] as int,
+                        limits.maxAccounts,
+                      ),
+                    ),
+                    Text(
+                      _usageLine(
+                        'Outlet',
+                        usage['outlets'] as int,
+                        limits.maxOutlets,
+                      ),
+                    ),
                     const Text(
                       'Tidak ada iklan di aplikasi ini pada paket manapun.',
                       style: TextStyle(color: RanTheme.muted),
@@ -93,6 +149,39 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
                   ],
                 ),
               ),
+              if (pendingPlan != null) ...[
+                const SizedBox(height: 12),
+                RanCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Pembayaran menunggu aktivasi',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Paket ${planName(pendingPlan)} sudah diminta dan menunggu konfirmasi pembayaran. Paket lama tetap aktif sampai pemilik mengaktifkannya.',
+                      ),
+                      if (sub?['external_ref'] != null)
+                        Text(
+                          'Referensi: ${sub!['external_ref']}',
+                          style: const TextStyle(color: RanTheme.muted),
+                        ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _activatePending(pendingPlan),
+                          child: const Text('Aktifkan paket (PIN pemilik)'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
               for (final plan in PlanId.values)
                 Padding(
@@ -131,12 +220,12 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
                         ),
                         Text(
                           planLimits[plan]!.maxProducts == null
-                              ? 'Produk: tanpa batas praktis (${planLimits[plan]!.maxProducts})'
+                              ? 'Produk: tanpa batas'
                               : 'Maksimal ${planLimits[plan]!.maxProducts} produk',
                         ),
                         Text(
                           planLimits[plan]!.maxTransactionsPerMonth == null
-                              ? 'Transaksi: tanpa batas (fair use)'
+                              ? 'Transaksi: tanpa batas (pemakaian wajar)'
                               : 'Maksimal ${planLimits[plan]!.maxTransactionsPerMonth} transaksi per bulan',
                         ),
                         Text(
@@ -154,12 +243,12 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
                             width: double.infinity,
                             child: ElevatedButton(
                               onPressed: _busy ? null : () => _upgrade(plan),
-                              child: Text('Upgrade ke ${planName(plan)}'),
+                              child: Text('Pilih ${planName(plan)}'),
                             ),
                           ),
                         if (plan != PlanId.free)
                           const Text(
-                            'Pembayaran diproses secara aman lewat server. Bila layanan belum siap, tombol menampilkan langkah setup owner, bukan sukses palsu.',
+                            'Setelah memilih, tautan pembayaran dibuka di luar aplikasi. Paket baru aktif setelah pemilik mengonfirmasi pembayaran dengan PIN.',
                             style: TextStyle(
                               color: RanTheme.muted,
                               fontSize: 12,
@@ -168,6 +257,22 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
                       ],
                     ),
                   ),
+                ),
+              if (session == null || session.role == StaffRole.owner)
+                TextButton(
+                  onPressed: () async {
+                    final ok = await confirmAction(
+                      context,
+                      title: 'Kembali ke paket gratis?',
+                      message:
+                          'Paket akan kembali ke FREE dengan batas 50 produk dan 100 transaksi per bulan. Fitur berbayar akan terkunci.',
+                      confirmLabel: 'Ya, kembali',
+                    );
+                    if (!ok) return;
+                    await pos.activatePlan(PlanId.free, session?.name ?? '');
+                    ref.read(refreshProvider.notifier).state++;
+                  },
+                  child: const Text('Kembali ke paket gratis'),
                 ),
             ],
           );

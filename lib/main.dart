@@ -5,15 +5,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'core/l10n.dart';
 import 'data/supabase_config.dart';
 import 'state/app_state.dart';
-import 'ui/screens/onboarding.dart';
+import 'ui/screens/login.dart';
 import 'ui/screens/shell.dart';
+import 'ui/screens/subscription.dart';
 import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SupabaseConfig.initIfConfigured();
   final prefs = await SharedPreferences.getInstance();
-  final setupDone = prefs.getBool('ranpos_setup_done') ?? false;
   final savedLang = prefs.getString('ranpos_language') ?? 'system';
   final savedTheme = prefs.getString('ranpos_theme_mode') ?? 'light';
   runApp(
@@ -24,14 +24,13 @@ Future<void> main() async {
           (_) => savedTheme == 'dark' ? ThemeMode.dark : ThemeMode.light,
         ),
       ],
-      child: RanPosApp(setupDone: setupDone),
+      child: const RanPosApp(),
     ),
   );
 }
 
 class RanPosApp extends ConsumerWidget {
-  final bool setupDone;
-  const RanPosApp({super.key, required this.setupDone});
+  const RanPosApp({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final langChoice = ref.watch(languageProvider);
@@ -61,13 +60,26 @@ class RanPosApp extends ConsumerWidget {
         final resolved = L.resolve(device?.toLanguageTag(), 'system');
         return Locale(resolved);
       },
-      home: Builder(
-        builder: (ctx) {
-          final device = Localizations.localeOf(ctx).toLanguageTag();
-          final resolved = L.resolve(device, langChoice);
-          return setupDone ? const ShellPage() : OnboardingPage(lang: resolved);
-        },
-      ),
+      home: const AuthGate(),
+      routes: {
+        '/login': (_) => const LoginPage(),
+        '/subscription': (_) => const SubscriptionPage(),
+      },
     );
+  }
+}
+
+/// The app gate: without a signed-in session the user sees only
+/// the login screen (which also creates the first owner account
+/// on first use). Every screen inside the shell therefore always
+/// has a real session to enforce permissions from.
+class AuthGate extends ConsumerWidget {
+  const AuthGate({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(currentSessionProvider);
+    final locked = ref.watch(autoLockedProvider);
+    if (session == null) return LoginPage(locked: locked);
+    return const ShellPage();
   }
 }

@@ -13,7 +13,7 @@ class SakuRupiahService {
   createSubscription(PlanId plan) async {
     if (!supabaseConfigured) {
       throw Exception(
-        'Supabase belum terkonfigurasi di build ini. Owner harus mengisi GitHub Secrets SUPABASE_URL dan SUPABASE_ANON_KEY, lalu deploy fungsi pembayaran langganan.',
+        'Layanan pembayaran belum siap. Hubungi pemilik usaha untuk mengaktifkan pembayaran langganan.',
       );
     }
     final limits = planLimits[plan]!;
@@ -36,7 +36,7 @@ class SakuRupiahService {
         .timeout(const Duration(seconds: 30));
     if (res.statusCode == 404 || res.statusCode == 501) {
       throw Exception(
-        'Fungsi pembayaran langganan belum ter-deploy atau belum dikonfigurasi. Owner harus deploy fungsi langganan dan set secret pembayaran di Supabase.',
+        'Layanan pembayaran belum siap. Hubungi pemilik usaha untuk mengaktifkan pembayaran langganan, atau minta aktivasi manual dengan PIN pemilik.',
       );
     }
     if (res.statusCode < 200 || res.statusCode >= 300) {

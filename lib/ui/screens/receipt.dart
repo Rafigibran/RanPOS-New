@@ -3,12 +3,17 @@ import '../../core/l10n.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/money.dart';
+import '../../core/plans.dart';
 import '../../core/receipt.dart';
 import '../../data/exports.dart';
+import '../../data/pos_service.dart';
+import '../../data/printer_service.dart';
+import '../widgets.dart';
 
 /// Paper-style receipt preview for an order, with PDF share,
-/// WhatsApp text and email actions. Bluetooth printing stays a
-/// settings-only status until verified on a real device.
+/// WhatsApp text, email, and Bluetooth print actions. Bluetooth
+/// printing uses the saved printer and reports its live status;
+/// it is never claimed as printed without a device test.
 Future<void> showReceiptDialog(
   BuildContext context, {
   required String lang,
@@ -227,6 +232,62 @@ Future<void> showReceiptDialog(
                     },
                     icon: const Icon(Icons.chat),
                     label: const Text('WhatsApp'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () async {
+                      final plan = await PosService().currentPlan();
+                      if (plan == PlanId.free) {
+                        if (!context.mounted) return;
+                        await showPlanGateSheet(
+                          context,
+                          feature: 'Cetak Bluetooth',
+                          requiredPlan: PlanId.starter,
+                          onViewPlans: () =>
+                              Navigator.of(context).pushNamed('/subscription'),
+                        );
+                        return;
+                      }
+                      final text = buildReceiptText(
+                        businessName: biz?['name'] as String? ?? 'RanPOS',
+                        address: biz?['address'] as String? ?? '',
+                        phone: biz?['phone'] as String? ?? '',
+                        saleNumber: order['display_number'] as String,
+                        createdAt: dateStr,
+                        cashier: (order['cashier_name'] as String?) ?? 'Kasir',
+                        lines: [
+                          for (final it in items)
+                            (
+                              name: it['item_name'] as String,
+                              qty: it['quantity'] as int,
+                              price: it['price_minor'] as int,
+                              total:
+                                  (it['price_minor'] as int) *
+                                  (it['quantity'] as int),
+                            ),
+                        ],
+                        subtotal: order['subtotal_minor'] as int,
+                        discount: (order['discount_minor'] as int?) ?? 0,
+                        service: (order['service_minor'] as int?) ?? 0,
+                        tax: order['tax_minor'] as int,
+                        total: total,
+                        payments: [
+                          for (final pay in confirmed)
+                            (
+                              method: pay['method'] as String,
+                              amount: pay['amount_minor'] as int,
+                            ),
+                        ],
+                        changeDue: change,
+                        currencySymbol: symbol,
+                      );
+                      final result = await BluetoothPrinterService()
+                          .printReceiptText(text);
+                      if (context.mounted) {
+                        showPlainMessage(context, result.message);
+                      }
+                    },
+                    icon: const Icon(Icons.print),
+                    label: const Text('Cetak Bluetooth'),
                   ),
                   TextButton.icon(
                     onPressed: () async {

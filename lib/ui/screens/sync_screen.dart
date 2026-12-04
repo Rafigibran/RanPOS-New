@@ -19,12 +19,21 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     setState(() => _busy = true);
     final result = await SyncService().syncPending();
     ref.read(refreshProvider.notifier).state++;
+    final statusText = switch (result.status) {
+      'not_configured' =>
+        'Akun online belum disiapkan. Data tetap tersimpan di HP.',
+      'offline' => 'Tidak ada koneksi internet. Coba lagi nanti.',
+      'partial' =>
+        'Sebagian terkirim: ${result.synced} terkirim, ${result.failed} gagal. Coba lagi nanti.',
+      _ =>
+        result.synced == 0
+            ? 'Tidak ada data yang perlu dikirim.'
+            : '${result.synced} data terkirim.',
+    };
     setState(() {
       _busy = false;
-      _last =
-          'Status: ${result.status}, tersinkron: ${result.synced}, gagal: ${result.failed}.';
+      _last = statusText;
     });
-    setState(() {});
   }
 
   @override
@@ -64,7 +73,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                       ),
                     ),
                     const Text(
-                      'Transaksi offline disimpan lokal dan diantrekan dengan kunci idempotency, sehingga sinkronisasi ulang tidak membuat penjualan ganda.',
+                      'Transaksi yang dibuat tanpa internet disimpan di HP dan dikirim saat koneksi kembali. Satu penjualan tidak akan terkirim dua kali.',
                       style: TextStyle(color: RanTheme.muted, fontSize: 12),
                     ),
                   ],

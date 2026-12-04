@@ -37,6 +37,7 @@ class SaleTotals {
   final int subtotal;
   final int lineDiscount;
   final int transactionDiscount;
+  final int extraDiscount;
   final int service;
   final int tax;
   final int total;
@@ -45,6 +46,7 @@ class SaleTotals {
     required this.subtotal,
     required this.lineDiscount,
     required this.transactionDiscount,
+    this.extraDiscount = 0,
     required this.service,
     required this.tax,
     required this.total,
@@ -64,10 +66,58 @@ int roundToNearest(int amount, int step) {
   return rem * 2 >= step ? amount + (step - rem) : amount - rem;
 }
 
+/// Quantity tiers stored as JSON: [{"min_qty":5,"price_minor":9000}].
+/// The best tier whose minimum quantity is met wins. Returns the
+/// base price when no tier applies.
+int effectiveUnitPrice({
+  required int basePriceMinor,
+  required int qty,
+  String? qtyPriceJson,
+  int? customerGroupPriceMinor,
+}) {
+  if (customerGroupPriceMinor != null && customerGroupPriceMinor > 0) {
+    return customerGroupPriceMinor;
+  }
+  if (qtyPriceJson == null || qtyPriceJson.isEmpty) return basePriceMinor;
+  try {
+    final tiers = _decodeTiers(qtyPriceJson);
+    var best = basePriceMinor;
+    var bestMin = 0;
+    for (final t in tiers) {
+      if (qty >= t.$1 && t.$1 >= bestMin && t.$2 > 0) {
+        best = t.$2;
+        bestMin = t.$1;
+      }
+    }
+    return best;
+  } catch (_) {
+    return basePriceMinor;
+  }
+}
+
+List<(int, int)> _decodeTiers(String json) {
+  final out = <(int, int)>[];
+  final minRe = RegExp(r'"min_qty"\s*:\s*(\d+)');
+  final priceRe = RegExp(r'"price_minor"\s*:\s*(\d+)');
+  // Split on objects without a JSON dependency in this pure file.
+  for (final part in json.split('{')) {
+    final min = minRe.firstMatch(part);
+    final price = priceRe.firstMatch(part);
+    if (min != null && price != null) {
+      out.add((int.parse(min.group(1)!), int.parse(price.group(1)!)));
+    }
+  }
+  return out;
+}
+
+String encodeQtyTier(int minQty, int priceMinor) =>
+    '[{"min_qty":$minQty,"price_minor":$priceMinor}]';
+
 SaleTotals calcSaleTotals({
   required List<CartLine> lines,
   int transactionDiscountPercent = 0,
   int transactionDiscountMinor = 0,
+  int extraDiscountMinor = 0,
   int taxPercent = 10,
   bool taxInclusive = false,
   int servicePercent = 0,
@@ -88,7 +138,11 @@ SaleTotals calcSaleTotals({
     txDiscount = _percentOf(afterLines, transactionDiscountPercent);
   }
   if (txDiscount > afterLines) txDiscount = afterLines;
-  final discounted = afterLines - txDiscount;
+  var extra = extraDiscountMinor;
+  final afterTx = afterLines - txDiscount;
+  if (extra > afterTx) extra = afterTx;
+  if (extra < 0) extra = 0;
+  final discounted = afterTx - extra;
   final service = _percentOf(discounted, servicePercent);
   final taxable = discounted + service;
   int tax;
@@ -105,6 +159,7 @@ SaleTotals calcSaleTotals({
     subtotal: gross,
     lineDiscount: lineDiscount,
     transactionDiscount: txDiscount,
+    extraDiscount: extra,
     service: service,
     tax: tax,
     total: total,

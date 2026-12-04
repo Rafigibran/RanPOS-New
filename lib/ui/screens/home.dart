@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/l10n.dart';
+import '../../core/money.dart';
+import '../../core/plain_text.dart';
+import '../../core/permissions.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -9,7 +12,7 @@ import 'order_detail.dart';
 import 'finance_report.dart';
 import 'tx_reports.dart';
 
-class HomePage extends ConsumerWidget {
+class HomePage extends ConsumerStatefulWidget {
   final String lang;
   final void Function(int) goTab;
   final VoidCallback openCreate;
@@ -19,7 +22,13 @@ class HomePage extends ConsumerWidget {
     required this.goTab,
     required this.openCreate,
   });
-  String tr(String k) => L.t(lang, k);
+  @override
+  ConsumerState<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends ConsumerState<HomePage> {
+  String _period = 'today';
+  String tr(String k) => L.t(widget.lang, k);
 
   String greeting() {
     final h = DateTime.now().hour;
@@ -70,12 +79,15 @@ class HomePage extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final repo = ref.watch(repoProvider);
     final bizAsync = ref.watch(businessProvider);
+    final session = ref.watch(currentSessionProvider);
+    final canViewFinance =
+        session == null || Permissions.canViewFinance(session.role);
     return bizAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text('$e')),
+      error: (e, _) => Center(child: Text(cleanUserMessage(e))),
       data: (biz) {
         final code = biz?['currency_code'] as String? ?? 'USD';
         final symbol = biz?['currency_symbol'] as String? ?? '\$';
@@ -95,6 +107,40 @@ class HomePage extends ConsumerWidget {
             final items = snap.data![1] as List<Map<String, dynamic>>;
             final report = snap.data![2] as Map<String, dynamic>;
             final popularRows = snap.data![3] as List<Map<String, dynamic>>;
+            final now = DateTime.now();
+            final periodStart = switch (_period) {
+              'week' => now.subtract(const Duration(days: 7)),
+              'month' => now.subtract(const Duration(days: 30)),
+              'year' => DateTime(now.year, 1, 1),
+              _ => DateTime(now.year, now.month, now.day),
+            };
+            final periodOrders = orders.where((o) {
+              final created = DateTime.tryParse(o['created_at'] as String);
+              return created != null &&
+                  !created.isBefore(periodStart) &&
+                  o['order_status'] != 'cancelled';
+            }).toList();
+            // Daily totals for the chart, oldest first, from real orders.
+            final buckets = <String, int>{};
+            for (final o in periodOrders) {
+              final created = DateTime.tryParse(o['created_at'] as String)!;
+              final key = _period == 'year'
+                  ? '${created.year}-${created.month.toString().padLeft(2, '0')}'
+                  : '${created.year}-${created.month.toString().padLeft(2, '0')}-${created.day.toString().padLeft(2, '0')}';
+              buckets[key] = (buckets[key] ?? 0) + (o['total_minor'] as int);
+            }
+            final bucketKeys = buckets.keys.toList()..sort();
+            final maxBucket = bucketKeys.isEmpty
+                ? 0
+                : bucketKeys
+                      .map((k) => buckets[k]!)
+                      .reduce((a, b) => a > b ? a : b);
+            final revenue = canViewFinance
+                ? periodOrders.fold<int>(
+                    0,
+                    (a, o) => a + (o['total_minor'] as int),
+                  )
+                : (report['revenue'] as int? ?? 0);
             final inProgress = orders
                 .where((o) => o['order_status'] == 'in_progress')
                 .length;
@@ -136,7 +182,6 @@ class HomePage extends ConsumerWidget {
                     (qty > 0 ? (r['value'] as int) ~/ qty : 0),
               };
             }).toList();
-            final revenue = report['revenue'] as int? ?? 0;
             final cardW = (MediaQuery.of(context).size.width * 0.38).clamp(
               132.0,
               160.0,
@@ -176,7 +221,7 @@ class HomePage extends ConsumerWidget {
                               ),
                             ),
                             Text(
-                              '${greeting()}, Admin',
+                              '${greeting()}, ${session?.name ?? 'Admin'}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -190,7 +235,8 @@ class HomePage extends ConsumerWidget {
                       IconButton(
                         onPressed: () => Navigator.of(context).push(
                           MaterialPageRoute(
-                            builder: (_) => NotificationsPage(lang: lang),
+                            builder: (_) =>
+                                NotificationsPage(lang: widget.lang),
                           ),
                         ),
                         icon: const Icon(Icons.notifications_outlined),
@@ -198,25 +244,105 @@ class HomePage extends ConsumerWidget {
                     ],
                   ),
                   const SizedBox(height: 20),
-                  Text(
-                    tr('totalEarnings'),
-                    style: const TextStyle(color: RanTheme.muted),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final (value, label) in [
+                        ('today', 'Hari ini'),
+                        ('week', '7 hari'),
+                        ('month', '30 hari'),
+                        ('year', 'Tahun ini'),
+                      ])
+                        ChoiceChip(
+                          label: Text(label),
+                          selected: _period == value,
+                          onSelected: (_) => setState(() => _period = value),
+                        ),
+                    ],
                   ),
-                  const SizedBox(height: 4),
-                  // Shrinks on narrow screens so long amounts never overflow.
-                  FittedBox(
-                    alignment: Alignment.centerLeft,
-                    fit: BoxFit.scaleDown,
-                    child: MoneyText(
-                      revenue,
-                      code: code,
-                      symbol: symbol,
-                      style: const TextStyle(
-                        fontSize: 36,
-                        fontWeight: FontWeight.w800,
+                  const SizedBox(height: 12),
+                  if (!canViewFinance)
+                    RanCard(
+                      child: const Text(
+                        'Total pendapatan hanya terlihat untuk Owner dan Manager.',
+                      ),
+                    )
+                  else ...[
+                    Text(
+                      tr('totalEarnings'),
+                      style: const TextStyle(color: RanTheme.muted),
+                    ),
+                    const SizedBox(height: 4),
+                    // Shrinks on narrow screens so long amounts never overflow.
+                    FittedBox(
+                      alignment: Alignment.centerLeft,
+                      fit: BoxFit.scaleDown,
+                      child: MoneyText(
+                        revenue,
+                        code: code,
+                        symbol: symbol,
+                        style: const TextStyle(
+                          fontSize: 36,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
-                  ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${periodOrders.length} transaksi pada periode ini',
+                      style: const TextStyle(
+                        color: RanTheme.muted,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (bucketKeys.isNotEmpty)
+                      RanCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Pendapatan per hari',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 10),
+                            SizedBox(
+                              height: 90,
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  for (final k in bucketKeys)
+                                    Expanded(
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 2,
+                                        ),
+                                        child: Tooltip(
+                                          message:
+                                              '$k: ${formatMoney(buckets[k]!, code, symbol)}',
+                                          child: Container(
+                                            height: maxBucket == 0
+                                                ? 4
+                                                : 8 +
+                                                      74 *
+                                                          buckets[k]! /
+                                                          maxBucket,
+                                            decoration: BoxDecoration(
+                                              color: RanTheme.accent,
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
                   const SizedBox(height: 4),
                   Text(
                     tr('savedOnDevice'),
@@ -252,7 +378,7 @@ class HomePage extends ConsumerWidget {
                         ),
                       ),
                       TextButton(
-                        onPressed: () => goTab(3),
+                        onPressed: () => widget.goTab(3),
                         child: Text(tr('viewAll')),
                       ),
                     ],
@@ -376,7 +502,7 @@ class HomePage extends ConsumerWidget {
                                   .push(
                                     MaterialPageRoute(
                                       builder: (_) => OrderDetailPage(
-                                        lang: lang,
+                                        lang: widget.lang,
                                         orderId: o['id'] as String,
                                       ),
                                     ),
@@ -430,7 +556,7 @@ class HomePage extends ConsumerWidget {
                                   ),
                                   const SizedBox(height: 8),
                                   OrderStatusChips(
-                                    lang: lang,
+                                    lang: widget.lang,
                                     order: o,
                                     alignment: WrapAlignment.start,
                                   ),
@@ -446,7 +572,7 @@ class HomePage extends ConsumerWidget {
                         child: OutlinedButton(
                           onPressed: () => Navigator.of(context).push(
                             MaterialPageRoute(
-                              builder: (_) => TxReportsPage(lang: lang),
+                              builder: (_) => TxReportsPage(lang: widget.lang),
                             ),
                           ),
                           child: const Text('Laporan Transaksi'),
@@ -457,7 +583,8 @@ class HomePage extends ConsumerWidget {
                         child: OutlinedButton(
                           onPressed: () => Navigator.of(context).push(
                             MaterialPageRoute(
-                              builder: (_) => FinanceReportPage(lang: lang),
+                              builder: (_) =>
+                                  FinanceReportPage(lang: widget.lang),
                             ),
                           ),
                           child: const Text('Laporan Keuangan'),
@@ -469,7 +596,7 @@ class HomePage extends ConsumerWidget {
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton(
-                      onPressed: openCreate,
+                      onPressed: widget.openCreate,
                       child: Text(tr('createOrder')),
                     ),
                   ),

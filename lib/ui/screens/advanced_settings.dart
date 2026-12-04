@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../../data/exports.dart';
 import '../../state/app_state.dart';
-import '../theme.dart';
 import '../widgets.dart';
+import 'printer_settings.dart';
 
 class AdvancedSettingsPage extends ConsumerStatefulWidget {
   const AdvancedSettingsPage({super.key});
@@ -47,12 +46,12 @@ class _AdvancedSettingsPageState extends ConsumerState<AdvancedSettingsPage> {
     }
   }
 
-  Future<void> _editText(String key, String label, String initial) async {
+  Future<void> _editFooter(String initial) async {
     final ctrl = TextEditingController(text: initial);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(label),
+        title: const Text('Kaki struk'),
         content: TextField(controller: ctrl),
         actions: [
           TextButton(
@@ -67,7 +66,19 @@ class _AdvancedSettingsPageState extends ConsumerState<AdvancedSettingsPage> {
       ),
     );
     if (ok == true) {
-      await ref.read(posProvider).setSetting(key, ctrl.text);
+      final repo = ref.read(repoProvider);
+      final biz = await repo.business();
+      await repo.saveBusiness({
+        'name': biz?['name'] ?? 'RanPOS',
+        'currency_code': biz?['currency_code'] ?? 'IDR',
+        'currency_symbol': biz?['currency_symbol'] ?? 'Rp',
+        'tax_percent': biz?['tax_percent'] ?? 10,
+        'tax_inclusive': (biz?['tax_inclusive'] as int? ?? 0) == 1,
+        'address': biz?['address'] ?? '',
+        'phone': biz?['phone'] ?? '',
+        'service_percent': biz?['service_percent'] ?? 0,
+        'receipt_footer': ctrl.text,
+      });
       ref.read(refreshProvider.notifier).state++;
       setState(() {});
     }
@@ -82,23 +93,24 @@ class _AdvancedSettingsPageState extends ConsumerState<AdvancedSettingsPage> {
       body: FutureBuilder(
         future: Future.wait([
           pos.getSetting('service_percent'),
-          pos.getSetting('rounding_step'),
+          pos.getSetting('round_total'),
           pos.getSetting('allow_negative_stock'),
-          pos.getSetting('receipt_footer'),
-          pos.getSetting('printer_name'),
-          pos.getSetting('printer_paper'),
+          ref.read(repoProvider).business(),
+          pos.getSetting('receipt_prefix'),
         ]),
         builder: (context, snap) {
           if (!snap.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
           final values = snap.data!;
-          final service = values[0] ?? '0';
-          final rounding = values[1] ?? '1';
-          final allowNegative = values[2] == 'true';
-          final footer = values[3] ?? 'Terima kasih.';
-          final printer = values[4] ?? '';
-          final paper = values[5] ?? '58mm';
+          final service = values[0] as String? ?? '0';
+          final rounding = (values[1] as String?) == '1';
+          final allowNegativeRaw = values[2] as String?;
+          final allowNegative =
+              allowNegativeRaw == 'true' || allowNegativeRaw == '1';
+          final biz = values[3] as Map<String, dynamic>?;
+          final footer = biz?['receipt_footer'] as String? ?? 'Terima kasih.';
+          final prefix = values[4] as String? ?? 'RAN';
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -115,15 +127,15 @@ class _AdvancedSettingsPageState extends ConsumerState<AdvancedSettingsPage> {
                         service,
                       ),
                     ),
-                    ListTile(
+                    SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Pembulatan harga (langkah)'),
-                      trailing: Text(rounding),
-                      onTap: () => _editNumber(
-                        'rounding_step',
-                        'Pembulatan harga',
-                        rounding,
-                      ),
+                      title: const Text('Bulatkan total ke 500 terdekat'),
+                      value: rounding,
+                      onChanged: (v) async {
+                        await pos.setSetting('round_total', v ? '1' : '0');
+                        ref.read(refreshProvider.notifier).state++;
+                        setState(() {});
+                      },
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
@@ -150,7 +162,7 @@ class _AdvancedSettingsPageState extends ConsumerState<AdvancedSettingsPage> {
                       onChanged: (v) async {
                         await pos.setSetting(
                           'allow_negative_stock',
-                          v ? 'true' : 'false',
+                          v ? '1' : '0',
                         );
                         ref.read(refreshProvider.notifier).state++;
                         setState(() {});
@@ -167,42 +179,28 @@ class _AdvancedSettingsPageState extends ConsumerState<AdvancedSettingsPage> {
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Kaki struk'),
                       subtitle: Text(footer),
-                      onTap: () =>
-                          _editText('receipt_footer', 'Kaki struk', footer),
+                      onTap: () => _editFooter(footer),
                     ),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Nama printer Bluetooth'),
-                      subtitle: Text(
-                        printer.isEmpty ? 'Belum diatur' : printer,
+                      title: const Text('Printer Bluetooth'),
+                      subtitle: const Text(
+                        'Pilih dan sambungkan printer di halaman printer.',
                       ),
-                      onTap: () => _editText(
-                        'printer_name',
-                        'Nama printer Bluetooth',
-                        printer,
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const PrinterSettingsPage(),
+                        ),
                       ),
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Ukuran kertas struk'),
-                      subtitle: Text(paper),
-                      onTap: () => _editText(
-                        'printer_paper',
-                        'Ukuran kertas struk',
-                        paper,
-                      ),
-                    ),
-                    const Text(
-                      BluetoothPrinterStatus.statusMessage,
-                      style: TextStyle(color: RanTheme.muted, fontSize: 12),
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 12),
-              const RanCard(
+              RanCard(
                 child: Text(
-                  'Format tanggal mengikuti perangkat. Format angka mengikuti mata uang yang dipilih di Pengaturan utama. Nomor transaksi dibuat otomatis per hari dengan awalan RAN.',
+                  'Format tanggal dan angka diatur di Pengaturan utama. Nomor transaksi dibuat otomatis per hari dengan awalan $prefix.',
                 ),
               ),
             ],

@@ -26,6 +26,18 @@ class _PromosPageState extends ConsumerState<PromosPage> {
     final minCtrl = TextEditingController(
       text: existing == null ? '0' : '${existing['min_purchase_minor']}',
     );
+    final startsCtrl = TextEditingController(
+      text: existing?['starts_at'] as String? ?? '',
+    );
+    final endsCtrl = TextEditingController(
+      text: existing?['ends_at'] as String? ?? '',
+    );
+    final limitCtrl = TextEditingController(
+      text: existing?['usage_limit'] == null
+          ? ''
+          : '${existing?['usage_limit']}',
+    );
+    var active = (existing?['is_active'] as int? ?? 1) == 1;
     var kind = existing?['kind'] as String? ?? 'percent';
     final ok = await showDialog<bool>(
       context: context,
@@ -51,6 +63,10 @@ class _PromosPageState extends ConsumerState<PromosPage> {
                 items: const [
                   DropdownMenuItem(value: 'percent', child: Text('Persen')),
                   DropdownMenuItem(value: 'nominal', child: Text('Nominal')),
+                  DropdownMenuItem(
+                    value: 'bogo',
+                    child: Text('Beli 1 gratis 1'),
+                  ),
                 ],
                 onChanged: (v) => setDlg(() => kind = v ?? 'percent'),
               ),
@@ -71,6 +87,42 @@ class _PromosPageState extends ConsumerState<PromosPage> {
                 decoration: const InputDecoration(
                   labelText: 'Minimal pembelian (Rp)',
                 ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: startsCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Mulai (yyyy-mm-dd)',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: endsCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Berakhir (yyyy-mm-dd)',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: limitCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Batas pakai (kosong = tanpa batas)',
+                ),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Promo aktif'),
+                value: active,
+                onChanged: (v) => setDlg(() => active = v),
               ),
             ],
           ),
@@ -96,11 +148,15 @@ class _PromosPageState extends ConsumerState<PromosPage> {
       'value': parseIntInput(valueCtrl.text),
       'min_purchase_minor': parseIntInput(minCtrl.text),
       'category_id': existing?['category_id'],
-      'starts_at': existing?['starts_at'],
-      'ends_at': existing?['ends_at'],
-      'usage_limit': existing?['usage_limit'],
+      'starts_at': startsCtrl.text.trim().isEmpty
+          ? null
+          : startsCtrl.text.trim(),
+      'ends_at': endsCtrl.text.trim().isEmpty ? null : endsCtrl.text.trim(),
+      'usage_limit': limitCtrl.text.trim().isEmpty
+          ? null
+          : parseIntInput(limitCtrl.text),
       'used_count': existing?['used_count'] ?? 0,
-      'is_active': 1,
+      'is_active': active ? 1 : 0,
     });
     ref.read(refreshProvider.notifier).state++;
     setState(() {});

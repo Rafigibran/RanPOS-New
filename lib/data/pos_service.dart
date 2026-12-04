@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
+import '../core/auth_logic.dart';
 import '../core/cart.dart';
 import '../core/permissions.dart';
 import '../core/plans.dart';
@@ -501,6 +502,7 @@ class PosService {
     int subtotal, {
     String? categoryId,
   }) {
+    if (!promoIsActiveNow(promo, DateTime.now())) return 0;
     if ((promo['min_purchase_minor'] as int) > subtotal) return 0;
     if (promo['category_id'] != null &&
         categoryId != null &&
@@ -549,7 +551,7 @@ class PosService {
     final plan = await currentPlanLimits();
     final existing = await staff();
     final isNew = !existing.any((s) => s['id'] == row['id']);
-    if (isNew && !canAddAccount(plan, existing.length + 1)) {
+    if (isNew && !canAddAccount(plan, existing.length)) {
       throw PlanLimitException(
         'Paket ${plan.name} maksimal ${plan.maxAccounts} akun. Upgrade paket untuk menambah karyawan.',
       );
@@ -561,14 +563,9 @@ class PosService {
     );
   }
 
-  String hashPin(String pin, String salt) {
-    var hash = 5381;
-    final input = '$salt:$pin';
-    for (var i = 0; i < input.length; i++) {
-      hash = ((hash << 5) + hash + input.codeUnitAt(i)) & 0x7fffffff;
-    }
-    return hash.toRadixString(16);
-  }
+  /// Salted hash shared by PIN and password storage, so every
+  /// writer and every check uses the same function.
+  String hashPin(String pin, String salt) => hashCredentialHex(pin, salt);
 
   // ---- stock counts and transfers ----
   Future<void> recordStockCount({
@@ -706,10 +703,15 @@ class PosService {
     String? note,
     String? cashierName,
     String? outletId,
+    String? promoId,
+    int promoDiscountMinor = 0,
+    String? voucherId,
+    int voucherAmount = 0,
   }) async {
     final plan = await currentPlanLimits();
     checkCreateSale(plan, await salesThisMonth());
-    final allowNegative = (await getSetting('allow_negative_stock')) == 'true';
+    final allowNegativeRaw = await getSetting('allow_negative_stock');
+    final allowNegative = allowNegativeRaw == '1' || allowNegativeRaw == 'true';
     final cartLines = lines
         .map(
           (l) => CartLine(
@@ -735,6 +737,7 @@ class PosService {
       lines: cartLines,
       transactionDiscountPercent: transactionDiscountPercent,
       transactionDiscountMinor: transactionDiscountMinor,
+      extraDiscountMinor: promoDiscountMinor + voucherAmount,
       taxPercent: taxPercent,
       taxInclusive: taxInclusive,
       servicePercent: servicePercent,
@@ -747,8 +750,12 @@ class PosService {
     final db = await _db;
     final orderId = newId();
     final now = DateTime.now();
+    final prefixSetting = await getSetting('receipt_prefix');
+    final receiptPrefix = (prefixSetting == null || prefixSetting.isEmpty)
+        ? 'RAN'
+        : prefixSetting;
     final prefix =
-        'RAN-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+        '$receiptPrefix-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
     final last = await db.query(
       'orders',
       columns: ['display_number'],
@@ -767,7 +774,7 @@ class PosService {
           1;
     }
     final display =
-        'RAN-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}-${seq.toString().padLeft(4, '0')}';
+        '$receiptPrefix-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}-${seq.toString().padLeft(4, '0')}';
     final payload = jsonEncode({
       'id': orderId,
       'display_number': display,
@@ -795,7 +802,10 @@ class PosService {
         'updated_at': nowIso(),
         'cancel_reason': null,
         'service_minor': totals.service,
-        'discount_minor': totals.lineDiscount + totals.transactionDiscount,
+        'discount_minor':
+            totals.lineDiscount +
+            totals.transactionDiscount +
+            totals.extraDiscount,
         'cashier_name': cashierName,
         'outlet_id': outletId,
         'sync_status': 'pending',
@@ -836,6 +846,7 @@ class PosService {
               'order_id': orderId,
               'created_at': nowIso(),
             });
+            await applyRecipes(txn, line.itemId, line.qty, orderId);
           }
         }
       }
@@ -879,7 +890,73 @@ class PosService {
         }
       }
     });
+    if (promoId != null) await markPromoUsed(promoId);
+    if (voucherId != null && voucherAmount > 0) {
+      await markVoucherUsed(voucherId, customerId, orderId, voucherAmount);
+    }
+    await addNotification(
+      type: 'sale',
+      title: 'Penjualan tersimpan',
+      message: '$display, total ${totals.total}. Stok sudah dikurangi.',
+      relatedId: orderId,
+    );
+    await _notifyLowStock();
     return orderId;
+  }
+
+  /// One unread notification per type and related record, so a
+  /// repeated check never floods the notification list.
+  Future<void> addNotification({
+    required String type,
+    required String title,
+    required String message,
+    String? relatedId,
+  }) async {
+    final db = await _db;
+    final existing = await db.query(
+      'in_app_notifications',
+      where: "type = ? AND read_at IS NULL",
+      whereArgs: [type],
+    );
+    if (relatedId != null) {
+      if (existing.any((e) => e['related_id'] == relatedId)) return;
+    } else if (existing.isNotEmpty) {
+      return;
+    }
+    await db.insert('in_app_notifications', {
+      'id': newId(),
+      'type': type,
+      'title': title,
+      'message': message,
+      'related_id': relatedId,
+      'read_at': null,
+      'created_at': nowIso(),
+    });
+  }
+
+  Future<void> _notifyLowStock() async {
+    final db = await _db;
+    final rows = await db.rawQuery(
+      'SELECT id, name, stock_quantity, low_stock_threshold FROM menu_items WHERE stock_tracking = 1 AND is_active = 1 AND stock_quantity <= low_stock_threshold',
+    );
+    for (final row in rows) {
+      final existing = await db.query(
+        'in_app_notifications',
+        where: "type = 'low_stock' AND related_id = ? AND read_at IS NULL",
+        whereArgs: [row['id']],
+      );
+      if (existing.isNotEmpty) continue;
+      await db.insert('in_app_notifications', {
+        'id': newId(),
+        'type': 'low_stock',
+        'title': 'Stok menipis',
+        'message':
+            '${row['name']} tersisa ${row['stock_quantity']}. Segera tambah stok.',
+        'related_id': row['id'],
+        'read_at': null,
+        'created_at': nowIso(),
+      });
+    }
   }
 
   // ---- finance summary ----
@@ -920,8 +997,12 @@ class PosService {
     final discounts = (sums.first['discounts'] as int?) ?? 0;
     final tax = (sums.first['tax'] as int?) ?? 0;
     final cogs = (cogsRows.first['cogs'] as int?) ?? 0;
+    final returnsTotal = (ret.first['v'] as int?) ?? 0;
     final gross = revenue - cogs;
-    final net = gross - discounts;
+    // Total penjualan sudah dikurangi diskon saat transaksi dibuat,
+    // jadi diskon tidak dikurangi lagi di sini. Laba bersih adalah
+    // laba kotor dikurangi nilai retur.
+    final net = gross - returnsTotal;
     return {
       'revenue': revenue,
       'cogs': cogs,
@@ -932,8 +1013,638 @@ class PosService {
       'net': net,
       'orders': (sums.first['orders'] as int?) ?? 0,
       'items': (cogsRows.first['items'] as int?) ?? 0,
-      'returns': (ret.first['v'] as int?) ?? 0,
+      'returns': returnsTotal,
     };
+  }
+
+  // ---- activity log and login history ----
+  Future<void> logActivity(
+    String actorName,
+    String actorRole,
+    String action,
+    String detail,
+  ) async {
+    await (await _db).insert('activity_log', {
+      'id': newId(),
+      'actor_name': actorName,
+      'actor_role': actorRole,
+      'action': action,
+      'detail': detail,
+      'created_at': nowIso(),
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> activityLog({int limit = 100}) async =>
+      (await _db).query(
+        'activity_log',
+        orderBy: 'created_at DESC',
+        limit: limit,
+      );
+
+  Future<void> recordLoginAttempt({
+    String? staffId,
+    required String identifier,
+    required bool success,
+  }) async {
+    await (await _db).insert('login_attempts', {
+      'id': newId(),
+      'staff_id': staffId,
+      'identifier': identifier,
+      'success': success ? 1 : 0,
+      'created_at': nowIso(),
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> loginHistory({int limit = 100}) async =>
+      (await _db).query(
+        'login_attempts',
+        orderBy: 'created_at DESC',
+        limit: limit,
+      );
+
+  Future<void> setStaffLock(
+    String staffId,
+    int failedAttempts,
+    String? lockedUntil,
+  ) async {
+    await (await _db).update(
+      'staff_users',
+      {'failed_attempts': failedAttempts, 'locked_until': lockedUntil},
+      where: 'id = ?',
+      whereArgs: [staffId],
+    );
+  }
+
+  Future<void> touchStaffLogin(String staffId) async {
+    await (await _db).update(
+      'staff_users',
+      {'last_login_at': nowIso(), 'failed_attempts': 0, 'locked_until': null},
+      where: 'id = ?',
+      whereArgs: [staffId],
+    );
+  }
+
+  Future<void> setStaffActive(String staffId, bool active) async {
+    await (await _db).update(
+      'staff_users',
+      {'is_active': active ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [staffId],
+    );
+  }
+
+  Future<void> deleteStaff(String staffId) async {
+    final all = await staff();
+    final target = all.where((s) => s['id'] == staffId).toList();
+    if (target.isNotEmpty &&
+        (target.first['role'] as String) == 'owner' &&
+        all.where((s) => s['role'] == 'owner').length <= 1) {
+      throw Exception('Akun Owner terakhir tidak bisa dihapus.');
+    }
+    await (await _db).delete(
+      'staff_users',
+      where: 'id = ?',
+      whereArgs: [staffId],
+    );
+  }
+
+  // ---- vouchers ----
+  Future<List<Map<String, dynamic>>> vouchers() async =>
+      (await _db).query('vouchers', orderBy: 'created_at DESC');
+
+  Future<void> upsertVoucher(Map<String, dynamic> row) async => (await _db)
+      .insert('vouchers', row, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  Future<Map<String, dynamic>?> findVoucher(String code) async {
+    final rows = await (await _db).query(
+      'vouchers',
+      where: 'code = ? AND is_active = 1',
+      whereArgs: [code.trim().toUpperCase()],
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  /// Value of a voucher for this subtotal, or 0 when it cannot be
+  /// used (expired, used up, or below the minimum purchase).
+  int voucherValue(Map<String, dynamic> voucher, int subtotal, DateTime now) {
+    if ((voucher['min_purchase_minor'] as int) > subtotal) return 0;
+    final limit = voucher['usage_limit'] as int?;
+    if (limit != null && (voucher['used_count'] as int) >= limit) return 0;
+    final expires = voucher['expires_at'] as String?;
+    if (expires != null && expires.isNotEmpty) {
+      final until = DateTime.tryParse(expires);
+      if (until != null && now.isAfter(until)) return 0;
+    }
+    final kind = voucher['kind'] as String;
+    if (kind == 'percent') {
+      return (subtotal * (voucher['value'] as int) + 50) ~/ 100;
+    }
+    final nominal = voucher['value'] as int;
+    return nominal > subtotal ? subtotal : nominal;
+  }
+
+  /// Exchange customer points for a voucher. 100 points become
+  /// Rp 10.000 in voucher value. Points are only deducted when the
+  /// voucher is created, so a failed exchange never loses points.
+  Future<String> exchangePointsForVoucher(String customerId) async {
+    final db = await _db;
+    const needed = 100;
+    const value = 10000;
+    final code = 'POIN-${DateTime.now().millisecondsSinceEpoch % 1000000}';
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'customers',
+        where: 'id = ?',
+        whereArgs: [customerId],
+      );
+      if (rows.isEmpty) throw Exception('Pelanggan tidak ditemukan.');
+      final points = rows.first['points'] as int;
+      if (points < needed) {
+        throw Exception('Poin belum cukup. Butuh 100 poin.');
+      }
+      await txn.update(
+        'customers',
+        {'points': points - needed},
+        where: 'id = ?',
+        whereArgs: [customerId],
+      );
+      await txn.insert('vouchers', {
+        'id': newId(),
+        'code': code,
+        'name': 'Voucher tukar poin',
+        'kind': 'nominal',
+        'value': value,
+        'min_purchase_minor': 0,
+        'customer_id': customerId,
+        'usage_limit': 1,
+        'used_count': 0,
+        'expires_at': null,
+        'is_active': 1,
+        'created_at': nowIso(),
+      });
+    });
+    return code;
+  }
+
+  Future<void> markVoucherUsed(
+    String voucherId,
+    String? customerId,
+    String? orderId,
+    int amount,
+  ) async {
+    final db = await _db;
+    await db.transaction((txn) async {
+      await txn.insert('voucher_uses', {
+        'id': newId(),
+        'voucher_id': voucherId,
+        'customer_id': customerId,
+        'order_id': orderId,
+        'amount_minor': amount,
+        'created_at': nowIso(),
+      });
+      final rows = await txn.query(
+        'vouchers',
+        where: 'id = ?',
+        whereArgs: [voucherId],
+      );
+      if (rows.isNotEmpty) {
+        await txn.update(
+          'vouchers',
+          {'used_count': (rows.first['used_count'] as int) + 1},
+          where: 'id = ?',
+          whereArgs: [voucherId],
+        );
+      }
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> voucherUses() async =>
+      (await _db).query('voucher_uses', orderBy: 'created_at DESC', limit: 100);
+
+  // ---- recipes ----
+  Future<List<Map<String, dynamic>>> recipesFor(String itemId) async =>
+      (await _db).query(
+        'recipes',
+        where: 'menu_item_id = ?',
+        whereArgs: [itemId],
+      );
+
+  Future<void> setRecipes(
+    String itemId,
+    List<Map<String, dynamic>> lines,
+  ) async {
+    final db = await _db;
+    await db.transaction((txn) async {
+      await txn.delete(
+        'recipes',
+        where: 'menu_item_id = ?',
+        whereArgs: [itemId],
+      );
+      for (final line in lines) {
+        await txn.insert('recipes', {
+          'id': newId(),
+          'menu_item_id': itemId,
+          'ingredient_id': line['ingredient_id'],
+          'qty_per_portion': line['qty_per_portion'],
+          'created_at': nowIso(),
+        });
+      }
+    });
+  }
+
+  Future<void> applyRecipes(
+    Transaction txn,
+    String itemId,
+    int portions,
+    String orderId,
+  ) async {
+    final recipes = await txn.query(
+      'recipes',
+      where: 'menu_item_id = ?',
+      whereArgs: [itemId],
+    );
+    for (final recipe in recipes) {
+      final ingredientId = recipe['ingredient_id'] as String;
+      final need = (recipe['qty_per_portion'] as int) * portions;
+      final rows = await txn.query(
+        'menu_items',
+        where: 'id = ?',
+        whereArgs: [ingredientId],
+      );
+      if (rows.isEmpty || rows.first['stock_tracking'] != 1) continue;
+      final stock = rows.first['stock_quantity'] as int;
+      await txn.update(
+        'menu_items',
+        {'stock_quantity': stock - need},
+        where: 'id = ?',
+        whereArgs: [ingredientId],
+      );
+      await txn.insert('stock_movements', {
+        'id': newId(),
+        'menu_item_id': ingredientId,
+        'delta': -need,
+        'reason': 'recipe',
+        'order_id': orderId,
+        'created_at': nowIso(),
+      });
+    }
+  }
+
+  // ---- customer debt ----
+  Future<void> payCustomerDebt({
+    required String customerId,
+    required int amount,
+    required String method,
+    String? note,
+  }) async {
+    if (amount <= 0) throw Exception('Jumlah pembayaran harus lebih dari 0.');
+    final db = await _db;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'customers',
+        where: 'id = ?',
+        whereArgs: [customerId],
+      );
+      if (rows.isEmpty) throw Exception('Pelanggan tidak ditemukan.');
+      final debt = rows.first['debt_minor'] as int;
+      final paid = amount > debt ? debt : amount;
+      await txn.update(
+        'customers',
+        {'debt_minor': debt - paid},
+        where: 'id = ?',
+        whereArgs: [customerId],
+      );
+      await txn.insert('customer_payments', {
+        'id': newId(),
+        'customer_id': customerId,
+        'amount_minor': paid,
+        'method': method,
+        'note': note ?? '',
+        'created_at': nowIso(),
+      });
+    });
+  }
+
+  Future<void> recordCustomerDebt(String customerId, int amount) async {
+    final db = await _db;
+    final rows = await db.query(
+      'customers',
+      where: 'id = ?',
+      whereArgs: [customerId],
+    );
+    if (rows.isEmpty) return;
+    await db.update(
+      'customers',
+      {'debt_minor': (rows.first['debt_minor'] as int) + amount},
+      where: 'id = ?',
+      whereArgs: [customerId],
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> customerPayments(
+    String customerId,
+  ) async => (await _db).query(
+    'customer_payments',
+    where: 'customer_id = ?',
+    whereArgs: [customerId],
+    orderBy: 'created_at DESC',
+    limit: 50,
+  );
+
+  // ---- supplier returns ----
+  Future<String> returnToSupplier({
+    required String supplierId,
+    String? purchaseOrderId,
+    required String reason,
+    required List<Map<String, dynamic>> items,
+  }) async {
+    final db = await _db;
+    var total = 0;
+    for (final it in items) {
+      total += (it['qty'] as int) * (it['cost_minor'] as int);
+    }
+    final id = newId();
+    await db.transaction((txn) async {
+      await txn.insert('supplier_returns', {
+        'id': id,
+        'supplier_id': supplierId,
+        'purchase_order_id': purchaseOrderId,
+        'reason': reason,
+        'total_minor': total,
+        'created_at': nowIso(),
+      });
+      for (final it in items) {
+        await txn.insert('supplier_return_items', {
+          'id': newId(),
+          'return_id': id,
+          'menu_item_id': it['menu_item_id'],
+          'item_name': it['item_name'],
+          'qty': it['qty'],
+          'cost_minor': it['cost_minor'],
+        });
+        final menuId = it['menu_item_id'] as String?;
+        if (menuId != null) {
+          final menu = await txn.query(
+            'menu_items',
+            where: 'id = ?',
+            whereArgs: [menuId],
+          );
+          if (menu.isNotEmpty) {
+            final stock = menu.first['stock_quantity'] as int;
+            final next = stock - (it['qty'] as int);
+            await txn.update(
+              'menu_items',
+              {'stock_quantity': next < 0 ? 0 : next},
+              where: 'id = ?',
+              whereArgs: [menuId],
+            );
+            await txn.insert('stock_movements', {
+              'id': newId(),
+              'menu_item_id': menuId,
+              'delta': -(it['qty'] as int),
+              'reason': 'supplier_return',
+              'order_id': purchaseOrderId,
+              'created_at': nowIso(),
+            });
+          }
+        }
+      }
+    });
+    return id;
+  }
+
+  Future<List<Map<String, dynamic>>> supplierReturns() async => (await _db)
+      .query('supplier_returns', orderBy: 'created_at DESC', limit: 100);
+
+  // ---- outlet prices ----
+  Future<int?> outletPrice(String outletId, String itemId) async {
+    final rows = await (await _db).query(
+      'outlet_prices',
+      where: 'outlet_id = ? AND menu_item_id = ?',
+      whereArgs: [outletId, itemId],
+    );
+    return rows.isEmpty ? null : rows.first['price_minor'] as int;
+  }
+
+  Future<void> setOutletPrice(
+    String outletId,
+    String itemId,
+    int priceMinor,
+  ) async {
+    final db = await _db;
+    await db.insert('outlet_prices', {
+      'id': newId(),
+      'outlet_id': outletId,
+      'menu_item_id': itemId,
+      'price_minor': priceMinor,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  // ---- subscription usage, pending and activation ----
+  Future<Map<String, dynamic>> subscriptionUsage() async {
+    final plan = await currentPlanLimits();
+    final subs = await (await _db).query('subscriptions', limit: 1);
+    return {
+      'plan': await currentPlan(),
+      'limits': plan,
+      'products': await activeProductCount(),
+      'salesThisMonth': await salesThisMonth(),
+      'accounts': (await staff()).length,
+      'outlets': (await outlets()).length,
+      'subscription': subs.isEmpty ? null : subs.first,
+    };
+  }
+
+  Future<void> recordPendingSubscription(PlanId plan, String? ref) async {
+    final db = await _db;
+    await db.insert('subscriptions', {
+      'id': newId(),
+      'plan': plan.name,
+      'status': 'pending',
+      'started_at': null,
+      'expires_at': null,
+      'external_ref': ref,
+      'updated_at': nowIso(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> activatePlan(PlanId plan, String actorName) async {
+    final db = await _db;
+    await db.transaction((txn) async {
+      await txn.delete('subscriptions');
+      await txn.insert('subscriptions', {
+        'id': newId(),
+        'plan': plan.name,
+        'status': 'active',
+        'started_at': nowIso(),
+        'expires_at': null,
+        'external_ref': 'owner-activated',
+        'updated_at': nowIso(),
+      });
+      await txn.insert('app_settings', {
+        'key': 'subscription_plan',
+        'value': plan.name,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
+    await logActivity(
+      actorName,
+      'Owner',
+      'Aktifkan paket',
+      'Paket ${plan.name} diaktifkan oleh pemilik setelah pembayaran dikonfirmasi.',
+    );
+  }
+
+  // ---- promo period, buy-one-get-one and usage ----
+  bool promoIsActiveNow(Map<String, dynamic> promo, DateTime now) {
+    if (promo['is_active'] != 1) return false;
+    final starts = promo['starts_at'] as String?;
+    final ends = promo['ends_at'] as String?;
+    if (starts != null && starts.isNotEmpty) {
+      final from = DateTime.tryParse(starts);
+      if (from != null && now.isBefore(from)) return false;
+    }
+    if (ends != null && ends.isNotEmpty) {
+      final until = DateTime.tryParse(ends);
+      if (until != null && now.isAfter(until)) return false;
+    }
+    return true;
+  }
+
+  /// Buy-one-get-one discount for the given lines: every second unit
+  /// of the same product is free, valued at its unit price.
+  int bogoDiscount(List<Map<String, dynamic>> lines) {
+    var discount = 0;
+    for (final line in lines) {
+      final freeQty = (line['qty'] as int) ~/ 2;
+      discount +=
+          freeQty *
+          (line['unit_price_minor'] as int? ?? line['price_minor'] as int);
+    }
+    return discount;
+  }
+
+  Future<void> markPromoUsed(String promoId) async {
+    final db = await _db;
+    final rows = await db.query(
+      'promos',
+      where: 'id = ?',
+      whereArgs: [promoId],
+    );
+    if (rows.isEmpty) return;
+    await db.update(
+      'promos',
+      {'used_count': (rows.first['used_count'] as int) + 1},
+      where: 'id = ?',
+      whereArgs: [promoId],
+    );
+  }
+
+  // ---- report breakdowns ----
+  Future<List<Map<String, dynamic>>> salesByCashier({
+    DateTime? from,
+    DateTime? to,
+  }) async {
+    final db = await _db;
+    var where = "order_status != 'cancelled'";
+    final args = <Object?>[];
+    if (from != null) {
+      where += ' AND created_at >= ?';
+      args.add(from.toUtc().toIso8601String());
+    }
+    if (to != null) {
+      where += ' AND created_at <= ?';
+      args.add(to.toUtc().toIso8601String());
+    }
+    return db.rawQuery(
+      "SELECT COALESCE(cashier_name,'-') AS cashier, COUNT(*) AS orders, COALESCE(SUM(total_minor),0) AS total FROM orders WHERE $where GROUP BY cashier_name ORDER BY total DESC",
+      args,
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> salesByOutlet({
+    DateTime? from,
+    DateTime? to,
+  }) async {
+    final db = await _db;
+    var where = "o.order_status != 'cancelled'";
+    final args = <Object?>[];
+    if (from != null) {
+      where += ' AND o.created_at >= ?';
+      args.add(from.toUtc().toIso8601String());
+    }
+    if (to != null) {
+      where += ' AND o.created_at <= ?';
+      args.add(to.toUtc().toIso8601String());
+    }
+    return db.rawQuery(
+      "SELECT COALESCE(out.name,'Outlet utama') AS outlet, COUNT(*) AS orders, COALESCE(SUM(o.total_minor),0) AS total FROM orders o LEFT JOIN outlets out ON out.id = o.outlet_id WHERE $where GROUP BY o.outlet_id ORDER BY total DESC",
+      args,
+    );
+  }
+
+  Future<Map<String, dynamic>> debtSummary() async {
+    final db = await _db;
+    final cust = await db.rawQuery(
+      'SELECT COALESCE(SUM(debt_minor),0) AS v, COUNT(*) AS n FROM customers WHERE debt_minor > 0',
+    );
+    final sup = await db.rawQuery(
+      'SELECT COALESCE(SUM(debt_minor),0) AS v, COUNT(*) AS n FROM suppliers WHERE debt_minor > 0',
+    );
+    final expenses = await db.rawQuery(
+      "SELECT COALESCE(SUM(amount_minor),0) AS v FROM cash_movements WHERE kind = 'out'",
+    );
+    return {
+      'customerDebt': (cust.first['v'] as int?) ?? 0,
+      'customersWithDebt': (cust.first['n'] as int?) ?? 0,
+      'supplierDebt': (sup.first['v'] as int?) ?? 0,
+      'suppliersWithDebt': (sup.first['n'] as int?) ?? 0,
+      'expenses': (expenses.first['v'] as int?) ?? 0,
+    };
+  }
+
+  Future<List<Map<String, dynamic>>> slowSellers({int limit = 5}) async {
+    final db = await _db;
+    return db.rawQuery(
+      '''SELECT mi.id AS id, mi.name AS name, COALESCE(SUM(oi.quantity),0) AS qty
+      FROM menu_items mi LEFT JOIN order_items oi ON oi.menu_item_id = mi.id
+      LEFT JOIN orders o ON o.id = oi.order_id AND o.order_status != 'cancelled'
+      WHERE mi.is_active = 1 GROUP BY mi.id, mi.name ORDER BY qty ASC LIMIT ?''',
+      [limit],
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> purchaseSummaryBySupplier() async {
+    final db = await _db;
+    return db.rawQuery(
+      '''SELECT COALESCE(s.name,'-') AS supplier, COUNT(*) AS orders, COALESCE(SUM(po.total_minor),0) AS total, COALESCE(SUM(po.paid_minor),0) AS paid
+      FROM purchase_orders po LEFT JOIN suppliers s ON s.id = po.supplier_id
+      GROUP BY po.supplier_id ORDER BY total DESC''',
+    );
+  }
+
+  // ---- bluetooth printers ----
+  Future<List<Map<String, dynamic>>> bluetoothPrinters() async =>
+      (await _db).query('bluetooth_printers', orderBy: 'name');
+
+  Future<void> upsertBluetoothPrinter(Map<String, dynamic> row) async {
+    final db = await _db;
+    if (row['is_default'] == 1) {
+      await db.update('bluetooth_printers', {'is_default': 0});
+    }
+    await db.insert(
+      'bluetooth_printers',
+      row,
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<Map<String, dynamic>?> defaultBluetoothPrinter() async {
+    final rows = await (await _db).query(
+      'bluetooth_printers',
+      where: 'is_default = 1',
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first;
   }
 
   // ---- sync queue ----

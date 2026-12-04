@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../core/l10n.dart';
 import '../../core/money.dart';
+import '../../core/plain_text.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -17,10 +18,40 @@ class ReportsPage extends ConsumerStatefulWidget {
 
 class _ReportsPageState extends ConsumerState<ReportsPage> {
   String _period = 'today';
+  DateTime? _customFrom;
+  DateTime? _customTo;
   String tr(String k) => L.t(widget.lang, k);
+
+  Future<void> _pickCustom() async {
+    final from = await showDatePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+      initialDate: _customFrom ?? DateTime.now(),
+    );
+    if (from == null || !mounted) return;
+    final to = await showDatePicker(
+      context: context,
+      firstDate: from,
+      lastDate: DateTime.now().add(const Duration(days: 1)),
+      initialDate: _customTo ?? DateTime.now(),
+    );
+    if (to == null || !mounted) return;
+    setState(() {
+      _customFrom = DateTime(from.year, from.month, from.day);
+      _customTo = DateTime(
+        to.year,
+        to.month,
+        to.day,
+      ).add(const Duration(days: 1));
+      _period = 'custom';
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final repo = ref.watch(repoProvider);
+    final pos = ref.watch(posProvider);
     final biz = ref.watch(businessProvider).value;
     final code = biz?['currency_code'] as String? ?? 'USD';
     final symbol = biz?['currency_symbol'] as String? ?? '\$';
@@ -37,15 +68,34 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
     if (_period == 'month') {
       from = DateTime(now.year, now.month, 1);
     }
+    if (_period == 'year') {
+      from = DateTime(now.year, 1, 1);
+    }
+    if (_period == 'custom') {
+      from = _customFrom;
+      to = _customTo;
+    }
     return Scaffold(
       appBar: AppBar(title: Text(tr('reports'))),
       body: FutureBuilder(
-        future: repo.report(from: from),
+        future: Future.wait([
+          repo.report(from: from, to: to),
+          pos.salesByCashier(from: from, to: to),
+          pos.salesByOutlet(from: from, to: to),
+          pos.debtSummary(),
+          pos.slowSellers(),
+          pos.purchaseSummaryBySupplier(),
+        ]),
         builder: (context, snap) {
           if (!snap.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
-          final r = snap.data!;
+          final r = snap.data![0] as Map<String, dynamic>;
+          final byCashier = snap.data![1] as List<Map<String, dynamic>>;
+          final byOutlet = snap.data![2] as List<Map<String, dynamic>>;
+          final debt = snap.data![3] as Map<String, dynamic>;
+          final slow = snap.data![4] as List<Map<String, dynamic>>;
+          final bySupplier = snap.data![5] as List<Map<String, dynamic>>;
           final revenue = r['revenue'] as int;
           final count = r['orders'] as int;
           final avg = count == 0 ? 0 : revenue ~/ count;
@@ -59,18 +109,39 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                 Wrap(
                   spacing: 8,
                   children: [
-                    for (final p in ['today', 'week', 'month', 'all'])
+                    for (final (value, label) in [
+                      ('today', 'Hari ini'),
+                      ('week', '7 hari'),
+                      ('month', 'Bulan ini'),
+                      ('year', 'Tahun ini'),
+                      ('all', 'Semua'),
+                      ('custom', 'Periode khusus'),
+                    ])
                       ChoiceChip(
-                        label: Text(p),
-                        selected: _period == p,
+                        label: Text(label),
+                        selected: _period == value,
                         selectedColor: RanTheme.accent,
                         labelStyle: TextStyle(
-                          color: _period == p ? Colors.white : RanTheme.ink,
+                          color: _period == value ? Colors.white : RanTheme.ink,
                         ),
-                        onSelected: (_) => setState(() => _period = p),
+                        onSelected: (_) {
+                          if (value == 'custom') {
+                            _pickCustom();
+                          } else {
+                            setState(() => _period = value);
+                          }
+                        },
                       ),
                   ],
                 ),
+                if (_period == 'custom' && _customFrom != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      '${formatDateText(_customFrom!, 'dd/mm/yyyy')} s/d ${formatDateText(_customTo!.subtract(const Duration(days: 1)), 'dd/mm/yyyy')}',
+                      style: const TextStyle(color: RanTheme.muted),
+                    ),
+                  ),
                 const SizedBox(height: 16),
                 RanCard(
                   child: Column(
@@ -91,7 +162,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                       ),
                       const SizedBox(height: 8),
                       Text('${tr('orders')}: $count'),
-                      Text('Average: ${formatMoney(avg, code, symbol)}'),
+                      Text('Rata-rata: ${formatMoney(avg, code, symbol)}'),
                     ],
                   ),
                 ),
@@ -104,6 +175,11 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                   ),
                 ),
                 const SizedBox(height: 8),
+                if (top.isEmpty)
+                  const Text(
+                    'Belum ada penjualan pada periode ini.',
+                    style: TextStyle(color: RanTheme.muted),
+                  ),
                 for (final t in top)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -130,6 +206,11 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                     ),
                   ),
                 const SizedBox(height: 8),
+                const Text(
+                  'Per metode bayar',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                ),
+                const SizedBox(height: 8),
                 for (final m in byMethod)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -142,6 +223,139 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                             code: code,
                             symbol: symbol,
                           ),
+                        ],
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Per kasir',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                ),
+                const SizedBox(height: 8),
+                if (byCashier.isEmpty)
+                  const Text(
+                    'Belum ada penjualan pada periode ini.',
+                    style: TextStyle(color: RanTheme.muted),
+                  ),
+                for (final row in byCashier)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: RanCard(
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${row['cashier_name'] ?? 'Tanpa nama'} (${row['orders']} transaksi)',
+                            ),
+                          ),
+                          MoneyText(
+                            (row['total'] as int?) ?? 0,
+                            code: code,
+                            symbol: symbol,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Per outlet',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                ),
+                const SizedBox(height: 8),
+                if (byOutlet.isEmpty)
+                  const Text(
+                    'Belum ada penjualan pada periode ini.',
+                    style: TextStyle(color: RanTheme.muted),
+                  ),
+                for (final row in byOutlet)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: RanCard(
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${row['outlet_name'] ?? 'Outlet utama'} (${row['orders']} transaksi)',
+                            ),
+                          ),
+                          MoneyText(
+                            (row['total'] as int?) ?? 0,
+                            code: code,
+                            symbol: symbol,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Utang dan pengeluaran',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                ),
+                const SizedBox(height: 8),
+                RanCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Utang pelanggan: ${formatMoney(debt['customerDebt'] as int? ?? 0, code, symbol)} (${debt['customersWithDebt'] ?? 0} pelanggan)',
+                      ),
+                      Text(
+                        'Utang supplier: ${formatMoney(debt['supplierDebt'] as int? ?? 0, code, symbol)} (${debt['suppliersWithDebt'] ?? 0} supplier)',
+                      ),
+                      Text(
+                        'Pengeluaran kas: ${formatMoney(debt['expenses'] as int? ?? 0, code, symbol)}',
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Pembelian per supplier',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                ),
+                const SizedBox(height: 8),
+                if (bySupplier.isEmpty)
+                  const Text(
+                    'Belum ada pembelian.',
+                    style: TextStyle(color: RanTheme.muted),
+                  ),
+                for (final row in bySupplier)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: RanCard(
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${row['supplier']} (${row['orders']} PO)',
+                            ),
+                          ),
+                          MoneyText(
+                            (row['total'] as int?) ?? 0,
+                            code: code,
+                            symbol: symbol,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Produk paling lambat laku',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                ),
+                const SizedBox(height: 8),
+                for (final row in slow)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: RanCard(
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(row['name'] as String)),
+                          Text('Terjual ${row['qty']}'),
                         ],
                       ),
                     ),
@@ -182,8 +396,9 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                       final file = File('${dir.path}/ranpos-report.csv');
                       await file.writeAsString(csv.toString());
                       if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('CSV: ${file.path}')),
+                        showPlainMessage(
+                          context,
+                          'File CSV tersimpan: ${file.path}',
                         );
                       }
                     },
@@ -193,7 +408,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Revenue counts paid payments only. Cancelled orders are excluded.',
+                  'Pendapatan dihitung dari pembayaran yang sudah diterima. Pesanan yang dibatalkan tidak dihitung.',
                   style: TextStyle(color: RanTheme.muted, fontSize: 12),
                 ),
               ],

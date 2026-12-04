@@ -9,6 +9,20 @@ class StockPage extends ConsumerWidget {
   final String lang;
   const StockPage({super.key, required this.lang});
   String tr(String k) => L.t(lang, k);
+
+  String _reasonLabel(String reason) => switch (reason) {
+    'sale' => 'Penjualan',
+    'manual_adjust' => 'Penyesuaian manual',
+    'order_confirmed' => 'Pesanan',
+    'order_cancelled' => 'Pesanan dibatalkan',
+    'return' => 'Retur',
+    'supplier_return' => 'Retur supplier',
+    'purchase_received' => 'Pembelian diterima',
+    'recipe' => 'Resep (bahan)',
+    'stock_count' => 'Opname',
+    'transfer' => 'Transfer stok',
+    _ => reason,
+  };
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(refreshProvider);
@@ -87,7 +101,7 @@ class StockPage extends ConsumerWidget {
               for (final m in moves.take(30))
                 ListTile(
                   title: Text(itemById[m['menu_item_id']]?.toString() ?? ''),
-                  subtitle: Text(m['reason'] as String),
+                  subtitle: Text(_reasonLabel(m['reason'] as String)),
                   trailing: Text(
                     (m['delta'] as int) >= 0
                         ? '+${m['delta']}'

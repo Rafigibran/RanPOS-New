@@ -81,6 +81,13 @@ PlanId planFromName(String? name) {
 
 String planName(PlanId id) => planLimits[id]!.name;
 
+extension PlanTier on PlanLimits {
+  /// True when this plan is at least [other] in the
+  /// FREE, STARTER, BUSINESS order.
+  bool atLeast(PlanId other) =>
+      PlanId.values.indexOf(id) >= PlanId.values.indexOf(other);
+}
+
 /// Thrown when a plan limit blocks an action. The UI shows [message]
 /// together with an upgrade prompt, it never silently drops the action.
 class PlanLimitException implements Exception {

@@ -40,6 +40,34 @@ class Repository {
     );
   }
 
+  /// Simple key/value app settings (date format, auto lock,
+  /// negative stock, rounding, receipt prefix, payment methods).
+  Future<String?> getSetting(String key) async {
+    final db = await _db;
+    final rows = await db.query(
+      'app_settings',
+      where: 'key = ?',
+      whereArgs: [key],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return rows.first['value'] as String?;
+  }
+
+  Future<void> setSetting(String key, String value) async {
+    final db = await _db;
+    await db.insert('app_settings', {
+      'key': key,
+      'value': value,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<Map<String, String>> allSettings() async {
+    final db = await _db;
+    final rows = await db.query('app_settings');
+    return {for (final r in rows) r['key'] as String: r['value'] as String};
+  }
+
   /// First-run setup. The app starts truly empty: no demo menu, no demo
   /// floors, no demo orders. The user adds everything themselves.
   Future<void> ensureSeeded() async {
@@ -75,6 +103,16 @@ class Repository {
       'price_history',
       'stock_counts',
       'subscriptions',
+      'activity_log',
+      'login_attempts',
+      'vouchers',
+      'voucher_uses',
+      'recipes',
+      'supplier_returns',
+      'supplier_return_items',
+      'customer_payments',
+      'outlet_prices',
+      'bluetooth_printers',
     ]) {
       await db.delete(t);
     }
@@ -93,6 +131,27 @@ class Repository {
       (await _db).query('restaurant_tables', orderBy: 'label');
   Future<List<Map<String, dynamic>>> orders() async =>
       (await _db).query('orders', orderBy: 'created_at DESC');
+
+  Future<List<Map<String, dynamic>>> ordersForCustomer(
+    String customerId,
+  ) async => (await _db).query(
+    'orders',
+    where: 'customer_id = ?',
+    whereArgs: [customerId],
+    orderBy: 'created_at DESC',
+    limit: 50,
+  );
+  Future<Map<String, dynamic>?> openOrderForTable(String tableId) async {
+    final rows = await (await _db).query(
+      'orders',
+      where: "table_id = ? AND order_status NOT IN ('completed', 'cancelled')",
+      whereArgs: [tableId],
+      orderBy: 'created_at DESC',
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
   Future<List<Map<String, dynamic>>> orderItems(String orderId) async =>
       (await _db).query(
         'order_items',
@@ -284,11 +343,11 @@ class Repository {
     required bool taxInclusive,
   }) async {
     final db = await _db;
-    if (cart.isEmpty) throw Exception('Order needs at least one item');
+    if (cart.isEmpty) throw Exception('Pesanan butuh minimal satu item.');
     if (type == 'dine_in' && tableId != null) {
       final occupied = await occupiedTableIds();
       if (occupied.contains(tableId)) {
-        throw Exception('Table is already used by an active order');
+        throw Exception('Meja sudah dipakai pesanan lain yang masih aktif.');
       }
     }
     // Validate stock before writing anything.
@@ -298,8 +357,10 @@ class Repository {
         final qty = line['qty'] as int;
         final stock = line['stock_quantity'] as int;
         final active = line['is_active'] == 1;
-        if (!active) throw Exception('Inactive item in cart');
-        if (stock < qty) throw Exception('Not enough stock');
+        if (!active) throw Exception('Ada produk nonaktif di keranjang.');
+        if (stock < qty) {
+          throw Exception('Stok tidak cukup untuk salah satu item.');
+        }
       }
     }
     final lines = cart
@@ -389,13 +450,44 @@ class Repository {
             'order_id': orderId,
             'created_at': nowIso(),
           });
+          // Recipe ingredients are consumed per portion.
+          final recipes = await txn.query(
+            'recipes',
+            where: 'menu_item_id = ?',
+            whereArgs: [line['id']],
+          );
+          for (final recipe in recipes) {
+            final ingredientId = recipe['ingredient_id'] as String;
+            final need =
+                (recipe['qty_per_portion'] as int) * (line['qty'] as int);
+            final ing = await txn.query(
+              'menu_items',
+              where: 'id = ?',
+              whereArgs: [ingredientId],
+            );
+            if (ing.isEmpty || ing.first['stock_tracking'] != 1) continue;
+            await txn.update(
+              'menu_items',
+              {'stock_quantity': (ing.first['stock_quantity'] as int) - need},
+              where: 'id = ?',
+              whereArgs: [ingredientId],
+            );
+            await txn.insert('stock_movements', {
+              'id': newId(),
+              'menu_item_id': ingredientId,
+              'delta': -need,
+              'reason': 'recipe',
+              'order_id': orderId,
+              'created_at': nowIso(),
+            });
+          }
         }
       }
       await txn.insert('in_app_notifications', {
         'id': newId(),
         'type': 'order_created',
-        'title': 'New order $display',
-        'message': 'Order created and sent to preparation.',
+        'title': 'Pesanan baru $display',
+        'message': 'Pesanan dibuat dan dikirim ke dapur.',
         'related_id': orderId,
         'read_at': null,
         'created_at': nowIso(),
@@ -433,7 +525,9 @@ class Repository {
       });
       if (item['stock_tracking'] == 1) {
         final stock = item['stock_quantity'] as int;
-        if (stock < qty) throw Exception('Not enough stock');
+        if (stock < qty) {
+          throw Exception('Stok tidak cukup untuk salah satu item.');
+        }
         await txn.update(
           'menu_items',
           {'stock_quantity': stock - qty},
@@ -584,8 +678,8 @@ class Repository {
         await txn.insert('in_app_notifications', {
           'id': newId(),
           'type': 'order_cancelled',
-          'title': 'Order cancelled',
-          'message': '${order['display_number']} was cancelled.',
+          'title': 'Pesanan dibatalkan',
+          'message': '${order['display_number']} dibatalkan.',
           'related_id': orderId,
           'read_at': null,
           'created_at': nowIso(),
@@ -606,8 +700,8 @@ class Repository {
         await txn.insert('in_app_notifications', {
           'id': newId(),
           'type': 'order_ready',
-          'title': 'Order ready',
-          'message': '${order['display_number']} is ready to serve.',
+          'title': 'Pesanan siap',
+          'message': '${order['display_number']} siap disajikan.',
           'related_id': orderId,
           'read_at': null,
           'created_at': nowIso(),
@@ -770,6 +864,177 @@ class Repository {
     ''', args);
   }
 
+  // ---- kitchen, table moves, split and merge ----
+  Future<void> setKitchenStatus(String orderId, String status) async {
+    const allowed = ['new', 'preparing', 'ready', 'done'];
+    if (!allowed.contains(status)) return;
+    final db = await _db;
+    await db.update(
+      'orders',
+      {'kitchen_status': status, 'updated_at': nowIso()},
+      where: 'id = ?',
+      whereArgs: [orderId],
+    );
+  }
+
+  Future<void> moveOrderToTable(String orderId, String? tableId) async {
+    final db = await _db;
+    await db.update(
+      'orders',
+      {'table_id': tableId, 'updated_at': nowIso()},
+      where: 'id = ?',
+      whereArgs: [orderId],
+    );
+  }
+
+  Future<void> cancelOrderItem(String orderItemId, String reason) async {
+    final db = await _db;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'order_items',
+        where: 'id = ?',
+        whereArgs: [orderItemId],
+      );
+      if (rows.isEmpty) return;
+      final item = rows.first;
+      final orderId = item['order_id'] as String;
+      final order = await orderById(orderId);
+      if (order == null) return;
+      if (order['order_status'] == 'completed' ||
+          order['order_status'] == 'cancelled') {
+        throw Exception('Pesanan sudah selesai dan tidak bisa diubah.');
+      }
+      final menuId = item['menu_item_id'] as String?;
+      if (menuId != null) {
+        final menu = await txn.query(
+          'menu_items',
+          where: 'id = ?',
+          whereArgs: [menuId],
+        );
+        if (menu.isNotEmpty && menu.first['stock_tracking'] == 1) {
+          await txn.update(
+            'menu_items',
+            {
+              'stock_quantity':
+                  (menu.first['stock_quantity'] as int) +
+                  (item['quantity'] as int),
+            },
+            where: 'id = ?',
+            whereArgs: [menuId],
+          );
+          await txn.insert('stock_movements', {
+            'id': newId(),
+            'menu_item_id': menuId,
+            'delta': item['quantity'] as int,
+            'reason': 'item_cancelled:$reason',
+            'order_id': orderId,
+            'created_at': nowIso(),
+          });
+        }
+      }
+      await txn.delete(
+        'order_items',
+        where: 'id = ?',
+        whereArgs: [orderItemId],
+      );
+      await _recalcTotals(txn, orderId);
+    });
+  }
+
+  /// Split selected order items into a new order for the same table
+  /// and customer. Totals of both orders are recalculated.
+  Future<String> splitOrder(String orderId, List<String> orderItemIds) async {
+    final db = await _db;
+    final order = await orderById(orderId);
+    if (order == null) throw Exception('Pesanan tidak ditemukan.');
+    final items = await orderItems(orderId);
+    final moving = items
+        .where((i) => orderItemIds.contains(i['id'] as String))
+        .toList();
+    if (moving.isEmpty || moving.length >= items.length) {
+      throw Exception('Pilih sebagian item untuk dipisah.');
+    }
+    final now = DateTime.now();
+    final prefix =
+        'RAN-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+    final last = await db.query(
+      'orders',
+      columns: ['display_number'],
+      where: 'display_number LIKE ?',
+      whereArgs: ['$prefix%'],
+      orderBy: 'display_number DESC',
+      limit: 1,
+    );
+    var seq = 1;
+    if (last.isNotEmpty) {
+      seq =
+          (int.tryParse(
+                (last.first['display_number'] as String).split('-').last,
+              ) ??
+              0) +
+          1;
+    }
+    final display = orderDisplayNumber(now, seq);
+    final newIdValue = newId();
+    await db.transaction((txn) async {
+      await txn.insert('orders', {
+        'id': newIdValue,
+        'display_number': display,
+        'order_type': order['order_type'],
+        'customer_id': order['customer_id'],
+        'table_id': order['table_id'],
+        'guest_count': order['guest_count'],
+        'order_status': order['order_status'],
+        'payment_status': 'unpaid',
+        'notes': order['notes'],
+        'subtotal_minor': 0,
+        'tax_minor': 0,
+        'total_minor': 0,
+        'created_at': nowIso(),
+        'updated_at': nowIso(),
+        'cancel_reason': null,
+      });
+      for (final item in moving) {
+        await txn.update(
+          'order_items',
+          {'order_id': newIdValue},
+          where: 'id = ?',
+          whereArgs: [item['id']],
+        );
+      }
+      await _recalcTotals(txn, orderId);
+      await _recalcTotals(txn, newIdValue);
+    });
+    return newIdValue;
+  }
+
+  /// Merge a source order into a target order: items move, the
+  /// source order is cancelled without returning stock (the items
+  /// are still being served under the target order).
+  Future<void> mergeOrders(String sourceId, String targetId) async {
+    if (sourceId == targetId) return;
+    final db = await _db;
+    await db.transaction((txn) async {
+      await txn.update(
+        'order_items',
+        {'order_id': targetId},
+        where: 'order_id = ?',
+        whereArgs: [sourceId],
+      );
+      await txn.update(
+        'orders',
+        {
+          'order_status': 'cancelled',
+          'cancel_reason': 'Gabung ke pesanan lain',
+          'updated_at': nowIso(),
+        },
+        where: 'id = ?',
+        whereArgs: [sourceId],
+      );
+      await _recalcTotals(txn, targetId);
+    });
+  }
+
   // ---- backup snapshot ----
   Future<Map<String, dynamic>> buildBackup() async {
     final db = await _db;
@@ -802,13 +1067,23 @@ class Repository {
       'price_history',
       'stock_counts',
       'subscriptions',
+      'activity_log',
+      'login_attempts',
+      'vouchers',
+      'voucher_uses',
+      'recipes',
+      'supplier_returns',
+      'supplier_return_items',
+      'customer_payments',
+      'outlet_prices',
+      'bluetooth_printers',
     ]) {
       data[t] = await db.query(t);
     }
     return {
       'format': 'ranpos-backup',
       'backup_schema_version': backupSchemaVersion,
-      'app_version': '1.0.0',
+      'app_version': '1.2.0',
       'created_at': nowIso(),
       'data': data,
     };
@@ -847,6 +1122,16 @@ class Repository {
         'price_history',
         'stock_counts',
         'subscriptions',
+        'activity_log',
+        'login_attempts',
+        'vouchers',
+        'voucher_uses',
+        'recipes',
+        'supplier_returns',
+        'supplier_return_items',
+        'customer_payments',
+        'outlet_prices',
+        'bluetooth_printers',
       };
       for (final t in data.keys) {
         if (known.contains(t)) {
