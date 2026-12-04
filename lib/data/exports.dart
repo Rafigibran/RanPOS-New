@@ -1,0 +1,197 @@
+import 'dart:io';
+import 'package:excel/excel.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import '../core/money.dart';
+
+/// Real file exports: PDF receipts and finance reports, and Excel
+/// workbooks for transactions. Every export writes a file into the
+/// app documents folder and returns its path. No export button in
+/// the app is a dead button.
+class ExportService {
+  Future<String> _outPath(String fileName) async {
+    final dir = await getApplicationDocumentsDirectory();
+    return '${dir.path}/$fileName';
+  }
+
+  Future<String> receiptPdf({
+    required String businessName,
+    required String saleNumber,
+    required List<Map<String, dynamic>> lines,
+    required int subtotal,
+    required int discount,
+    required int service,
+    required int tax,
+    required int total,
+    required String currencyCode,
+    required String currencySymbol,
+  }) async {
+    final doc = pw.Document();
+    doc.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        build: (ctx) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text(
+              businessName,
+              style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
+            ),
+            pw.Text('Struk $saleNumber'),
+            pw.SizedBox(height: 12),
+            for (final line in lines)
+              pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Expanded(
+                    child: pw.Text('${line['item_name']} x${line['quantity']}'),
+                  ),
+                  pw.Text(
+                    formatMoney(
+                      (line['price_minor'] as int) * (line['quantity'] as int),
+                      currencyCode,
+                      currencySymbol,
+                    ),
+                  ),
+                ],
+              ),
+            pw.Divider(),
+            pw.Text(
+              'Subtotal: ${formatMoney(subtotal, currencyCode, currencySymbol)}',
+            ),
+            if (discount > 0)
+              pw.Text(
+                'Diskon: ${formatMoney(discount, currencyCode, currencySymbol)}',
+              ),
+            if (service > 0)
+              pw.Text(
+                'Biaya layanan: ${formatMoney(service, currencyCode, currencySymbol)}',
+              ),
+            pw.Text('Pajak: ${formatMoney(tax, currencyCode, currencySymbol)}'),
+            pw.Text(
+              'TOTAL: ${formatMoney(total, currencyCode, currencySymbol)}',
+              style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+            ),
+          ],
+        ),
+      ),
+    );
+    final path = await _outPath('struk-$saleNumber.pdf');
+    await File(path).writeAsBytes(await doc.save());
+    return path;
+  }
+
+  Future<String> financePdf({
+    required String businessName,
+    required String periodLabel,
+    required Map<String, dynamic> summary,
+    required String currencyCode,
+    required String currencySymbol,
+  }) async {
+    String m(int v) => formatMoney(v, currencyCode, currencySymbol);
+    final doc = pw.Document();
+    doc.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        build: (ctx) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text(
+              'Laporan Keuangan',
+              style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
+            ),
+            pw.Text('$businessName, periode $periodLabel'),
+            pw.SizedBox(height: 12),
+            pw.Text('Pendapatan: ${m(summary['revenue'] as int)}'),
+            pw.Text('Harga Pokok Penjualan: ${m(summary['cogs'] as int)}'),
+            pw.Text('Laba Kotor: ${m(summary['gross'] as int)}'),
+            pw.Text('Diskon: ${m(summary['discounts'] as int)}'),
+            pw.Text('Pajak: ${m(summary['tax'] as int)}'),
+            pw.Text(
+              'LABA BERSIH: ${m(summary['net'] as int)}',
+              style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+            ),
+            pw.SizedBox(height: 8),
+            pw.Text('Transaksi: ${summary['orders']}'),
+            pw.Text('Item terjual: ${summary['items']}'),
+            pw.Text('Nilai retur: ${m(summary['returns'] as int)}'),
+          ],
+        ),
+      ),
+    );
+    final path = await _outPath('laporan-keuangan.pdf');
+    await File(path).writeAsBytes(await doc.save());
+    return path;
+  }
+
+  Future<String> transactionsExcel(List<Map<String, dynamic>> rows) async {
+    final excel = Excel.createExcel();
+    final sheet = excel['Transaksi'];
+    sheet.appendRow([
+      TextCellValue('Nomor'),
+      TextCellValue('Tanggal'),
+      TextCellValue('Tipe'),
+      TextCellValue('Status'),
+      TextCellValue('Status Bayar'),
+      TextCellValue('Total'),
+      TextCellValue('Metode'),
+      TextCellValue('Dibayar'),
+    ]);
+    for (final r in rows) {
+      sheet.appendRow([
+        TextCellValue('${r['display_number'] ?? ''}'),
+        TextCellValue('${r['created_at'] ?? ''}'),
+        TextCellValue('${r['order_type'] ?? ''}'),
+        TextCellValue('${r['order_status'] ?? ''}'),
+        TextCellValue('${r['payment_status'] ?? ''}'),
+        IntCellValue((r['total_minor'] as int?) ?? 0),
+        TextCellValue('${r['method'] ?? ''}'),
+        IntCellValue((r['amount_minor'] as int?) ?? 0),
+      ]);
+    }
+    final bytes = excel.save();
+    final path = await _outPath('laporan-transaksi.xlsx');
+    await File(path).writeAsBytes(bytes!);
+    return path;
+  }
+
+  Future<String> productsCsv(List<Map<String, dynamic>> products) async {
+    final buf = StringBuffer(
+      'name,sku,barcode,category,price_minor,cost_minor,stock,unit,brand\n',
+    );
+    String cell(Object? v) {
+      final s = (v ?? '').toString().replaceAll('"', '""');
+      return '"$s"';
+    }
+
+    for (final p in products) {
+      buf.writeln(
+        [
+          cell(p['name']),
+          cell(p['sku']),
+          cell(p['barcode']),
+          cell(p['category_id']),
+          cell(p['price_minor']),
+          cell(p['cost_minor']),
+          cell(p['stock_quantity']),
+          cell(p['unit']),
+          cell(p['brand']),
+        ].join(','),
+      );
+    }
+    final path = await _outPath('produk.csv');
+    await File(path).writeAsString(buf.toString());
+    return path;
+  }
+}
+
+/// Bluetooth thermal printing is a settings surface plus an honest
+/// status only in Fase 1. No printer library has been verified on a
+/// real device, so the app never claims a receipt was printed over
+/// Bluetooth. PDF, share and reprint are the verified paths.
+class BluetoothPrinterStatus {
+  static const bool verifiedOnDevice = false;
+  static const String statusMessage =
+      'Cetak Bluetooth belum terverifikasi di perangkat. Gunakan struk PDF atau bagikan struk digital. Pengaturan printer disimpan dan akan dipakai setelah printer terverifikasi.';
+}

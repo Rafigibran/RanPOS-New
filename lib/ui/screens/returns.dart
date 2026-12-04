@@ -1,0 +1,209 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/permissions.dart';
+import '../../state/app_state.dart';
+import '../theme.dart';
+import '../widgets.dart';
+
+class ReturnsPage extends ConsumerStatefulWidget {
+  const ReturnsPage({super.key});
+  @override
+  ConsumerState<ReturnsPage> createState() => _ReturnsPageState();
+}
+
+class _ReturnsPageState extends ConsumerState<ReturnsPage> {
+  Future<void> _create() async {
+    final repo = ref.read(repoProvider);
+    final pos = ref.read(posProvider);
+    final orders = await repo.orders();
+    if (!mounted) return;
+    final payable = orders
+        .where((o) => o['order_status'] != 'cancelled')
+        .take(20)
+        .toList();
+    if (payable.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Belum ada transaksi untuk diretur.')),
+        );
+      }
+      return;
+    }
+    var orderId = payable.first['id'] as String;
+    final reason = TextEditingController();
+    final approver = TextEditingController();
+    var method = 'cash';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Retur Baru'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: orderId,
+                  decoration: const InputDecoration(labelText: 'Transaksi'),
+                  items: [
+                    for (final o in payable)
+                      DropdownMenuItem(
+                        value: o['id'] as String,
+                        child: Text(o['display_number'] as String),
+                      ),
+                  ],
+                  onChanged: (v) => setDlg(() => orderId = v!),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: reason,
+                  decoration: const InputDecoration(labelText: 'Alasan retur'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: approver,
+                  decoration: const InputDecoration(
+                    labelText: 'Disetujui oleh (Owner/Manager)',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: method,
+                  decoration: const InputDecoration(
+                    labelText: 'Metode pengembalian dana',
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'cash', child: Text('Tunai')),
+                    DropdownMenuItem(value: 'qris', child: Text('QRIS')),
+                    DropdownMenuItem(
+                      value: 'transfer',
+                      child: Text('Transfer'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'replacement',
+                      child: Text('Ganti produk'),
+                    ),
+                  ],
+                  onChanged: (v) => setDlg(() => method = v ?? 'cash'),
+                ),
+                const Text(
+                  'Retur penuh untuk transaksi yang dipilih. Stok dikembalikan otomatis.',
+                  style: TextStyle(color: RanTheme.muted, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Proses Retur'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || reason.text.trim().isEmpty) return;
+    final items = await repo.orderItems(orderId);
+    final role = roleFromName(ref.read(staffSessionProvider)?['role']);
+    try {
+      await pos.createReturn(
+        orderId: orderId,
+        items: items
+            .map(
+              (i) => {
+                'menu_item_id': i['menu_item_id'],
+                'item_name': i['item_name'],
+                'qty': i['quantity'],
+                'price_minor': i['price_minor'],
+              },
+            )
+            .toList(),
+        reason: reason.text.trim(),
+        refundMethod: method,
+        role: role,
+        approvedBy: approver.text.trim().isEmpty ? null : approver.text.trim(),
+      );
+      ref.read(refreshProvider.notifier).state++;
+      setState(() {});
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Retur selesai, stok dikembalikan.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(refreshProvider);
+    final pos = ref.watch(posProvider);
+    final biz = ref.watch(businessProvider).value;
+    final code = biz?['currency_code'] as String? ?? 'IDR';
+    final symbol = biz?['currency_symbol'] as String? ?? 'Rp';
+    return Scaffold(
+      appBar: AppBar(title: const Text('Retur dan Pengembalian Dana')),
+      floatingActionButton: FloatingActionButton(
+        backgroundColor: RanTheme.accent,
+        onPressed: _create,
+        child: const Icon(Icons.add, color: Colors.white),
+      ),
+      body: FutureBuilder(
+        future: pos.returns(),
+        builder: (context, snap) {
+          if (!snap.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final list = snap.data!;
+          if (list.isEmpty) {
+            return EmptyState(
+              title: 'Belum ada retur',
+              hint: 'Retur sebagian atau seluruh transaksi dari tombol tambah.',
+            );
+          }
+          return ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: list.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 10),
+            itemBuilder: (_, i) {
+              final r = list[i];
+              return RanCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Retur ${r['created_at']}',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        MoneyText(
+                          r['total_minor'] as int,
+                          code: code,
+                          symbol: symbol,
+                        ),
+                      ],
+                    ),
+                    Text('Alasan: ${r['reason']}'),
+                    Text('Disetujui: ${r['approved_by'] ?? '-'}'),
+                    Text('Metode: ${r['refund_method']}'),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
