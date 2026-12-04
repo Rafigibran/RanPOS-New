@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ranpos/core/l10n.dart';
 import 'package:ranpos/core/money.dart';
-import 'package:ranpos/data/repository.dart';
 
 void main() {
   test('tax exclusive totals', () {
@@ -46,26 +45,6 @@ void main() {
     expect(L.resolve('en-US', 'es'), 'es');
     expect(L.t('id', 'home'), 'Beranda');
     expect(L.t('ar', 'home'), 'الرئيسية');
-  });
-
-  test('backup validation rejects wrong format and future version', () {
-    expect(validateBackup({'format': 'other'}), isFalse);
-    expect(
-      validateBackup({
-        'format': 'ranpos-backup',
-        'backup_schema_version': 99,
-        'data': {'orders': [], 'menu_items': []},
-      }),
-      isFalse,
-    );
-    expect(
-      validateBackup({
-        'format': 'ranpos-backup',
-        'backup_schema_version': 1,
-        'data': {'orders': [], 'menu_items': []},
-      }),
-      isTrue,
-    );
   });
 
   test('parseAmountInput handles Indonesian and US styles', () {

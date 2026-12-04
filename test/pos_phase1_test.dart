@@ -3,7 +3,6 @@ import 'package:ranpos/core/cart.dart';
 import 'package:ranpos/core/permissions.dart';
 import 'package:ranpos/core/plans.dart';
 import 'package:ranpos/core/receipt.dart';
-import 'package:ranpos/core/sync_queue.dart';
 
 void main() {
   group('cart totals', () {
@@ -125,32 +124,6 @@ void main() {
       expect(Permissions.canManageStaff(StaffRole.owner), true);
       expect(Permissions.canManageStaff(StaffRole.manager), false);
       expect(Permissions.canViewCost(StaffRole.manager), true);
-    });
-  });
-
-  group('sync idempotency', () {
-    test('same idempotency key is enqueued once', () {
-      const item = SyncItem(
-        idempotencyKey: 'sale-1',
-        entity: 'sale',
-        entityId: '1',
-        payloadJson: '{}',
-      );
-      final queue = enqueueUnique([item], item);
-      expect(queue.length, 1);
-      expect(pendingCount(queue), 1);
-    });
-    test('markSynced removes, markFailed counts attempts', () {
-      const item = SyncItem(
-        idempotencyKey: 'sale-1',
-        entity: 'sale',
-        entityId: '1',
-        payloadJson: '{}',
-      );
-      final failed = markFailed([item], 'sale-1');
-      expect(failed.first.attempts, 1);
-      expect(failed.first.status, 'failed');
-      expect(markSynced(failed, 'sale-1'), isEmpty);
     });
   });
 

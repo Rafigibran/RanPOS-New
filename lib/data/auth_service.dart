@@ -1,27 +1,78 @@
 import '../core/auth_logic.dart';
 import '../core/permissions.dart';
-import 'db.dart';
-import 'pos_service.dart';
+import 'store.dart';
 import 'supabase_config.dart';
 
-/// Login that works offline first: staff email and password and
-/// staff PIN are checked against the local database. When the
-/// build is connected to the online account service, email login
-/// also tries that service first. No password or PIN is ever
-/// stored as plain text. Failed attempts lock the account for
-/// five minutes after five failures.
+/// Login over Supabase only. Email login goes through Supabase
+/// Auth first, then the staff row for that email is checked.
+/// Staff PIN works only after an email session exists. No
+/// password or PIN is ever stored as plain text. Failed attempts
+/// lock the account for five minutes after five failures.
 class AuthService {
-  final PosService _pos = PosService();
+  final DataStore _store;
 
-  Future<bool> get hasAnyStaff async => (await _pos.staff()).isNotEmpty;
+  AuthService({DataStore? store}) : _store = store ?? createStore();
+
+  Future<bool> get hasAnyStaff async => (await _staff()).isNotEmpty;
+
+  Future<List<Map<String, dynamic>>> _staff() async =>
+      _store.list('staff_users', orderBy: 'name');
 
   Future<Map<String, dynamic>?> _staffByEmail(String email) async {
-    final staff = await _pos.staff();
     final wanted = email.trim().toLowerCase();
-    for (final s in staff) {
+    for (final s in await _staff()) {
       if ((s['email'] as String? ?? '').toLowerCase() == wanted) return s;
     }
     return null;
+  }
+
+  Future<void> _logActivity(
+    String actorName,
+    String actorRole,
+    String action,
+    String detail,
+  ) async {
+    await _store.insert('activity_log', {
+      'id': newId(),
+      'actor_name': actorName,
+      'actor_role': actorRole,
+      'action': action,
+      'detail': detail,
+      'created_at': nowIso(),
+    });
+  }
+
+  Future<void> _recordLoginAttempt({
+    String? staffId,
+    required String identifier,
+    required bool success,
+  }) async {
+    await _store.insert('login_attempts', {
+      'id': newId(),
+      'staff_id': staffId,
+      'identifier': identifier,
+      'success': success ? 1 : 0,
+      'created_at': nowIso(),
+    });
+  }
+
+  Future<void> _setStaffLock(
+    String staffId,
+    int failedAttempts,
+    String? lockedUntil,
+  ) async {
+    await _store.update('staff_users', staffId, {
+      'failed_attempts': failedAttempts,
+      'locked_until': lockedUntil,
+    });
+  }
+
+  Future<void> _touchStaffLogin(String staffId) async {
+    await _store.update('staff_users', staffId, {
+      'last_login_at': nowIso(),
+      'failed_attempts': 0,
+      'locked_until': null,
+    });
   }
 
   Future<Map<String, dynamic>> ensureOwner({
@@ -31,7 +82,7 @@ class AuthService {
     required String pin,
     required String businessName,
   }) async {
-    if ((await _pos.staff()).isNotEmpty) {
+    if ((await _staff()).isNotEmpty) {
       throw Exception('Akun pemilik sudah ada. Masuk dengan akun itu.');
     }
     if (!isValidPassword(password)) {
@@ -40,7 +91,30 @@ class AuthService {
     if (!isValidPin(pin)) {
       throw Exception('PIN harus 4 sampai 6 angka.');
     }
-    final db = await RanDb.instance();
+    final client = SupabaseConfig.client;
+    if (client == null) {
+      throw Exception('Akun belum siap. Coba lagi nanti.');
+    }
+    try {
+      await client.auth.signUp(email: email.trim(), password: password);
+    } catch (_) {
+      throw Exception(
+        'Email atau kata sandi tidak bisa dipakai. Coba email lain.',
+      );
+    }
+    if (client.auth.currentUser == null) {
+      try {
+        await client.auth.signInWithPassword(
+          email: email.trim(),
+          password: password,
+        );
+      } catch (_) {
+        throw Exception('Akun tidak bisa dibuat. Coba lagi nanti.');
+      }
+    }
+    if (client.auth.currentUser == null) {
+      throw Exception('Akun tidak bisa dibuat. Coba lagi nanti.');
+    }
     final id = newId();
     final row = {
       'id': id,
@@ -56,8 +130,8 @@ class AuthService {
       'failed_attempts': 0,
       'locked_until': null,
     };
-    await db.insert('staff_users', row);
-    await _pos.logActivity(name.trim(), 'Owner', 'Buat akun pemilik', '');
+    await _store.insert('staff_users', row);
+    await _logActivity(name.trim(), 'Owner', 'Buat akun pemilik', '');
     return row;
   }
 
@@ -65,42 +139,56 @@ class AuthService {
     String email,
     String password,
   ) async {
-    final local = await _staffByEmail(email);
+    final trimmedEmail = email.trim();
+    final client = SupabaseConfig.client;
+    if (client == null) {
+      throw Exception('Email atau kata sandi salah.');
+    }
+    try {
+      await client.auth.signInWithPassword(
+        email: trimmedEmail,
+        password: password,
+      );
+    } catch (_) {
+      try {
+        await _recordLoginAttempt(identifier: trimmedEmail, success: false);
+      } catch (_) {}
+      throw Exception('Email atau kata sandi salah.');
+    }
+    final local = await _staffByEmail(trimmedEmail);
     if (local == null) {
-      await _pos.recordLoginAttempt(identifier: email.trim(), success: false);
-      // Still try the online service when it is connected, so an
-      // owner created online can sign in before the first sync.
-      if (SupabaseConfig.client != null) {
-        try {
-          await SupabaseConfig.client!.auth.signInWithPassword(
-            email: email.trim(),
-            password: password,
-          );
-        } catch (_) {
-          throw Exception('Email atau kata sandi salah.');
-        }
-      }
+      try {
+        await _recordLoginAttempt(identifier: trimmedEmail, success: false);
+      } catch (_) {}
       throw Exception('Email atau kata sandi salah.');
     }
     return _checkCredential(
       local,
-      hashCredentialHex(password, email.trim().toLowerCase()),
+      hashCredentialHex(password, trimmedEmail.toLowerCase()),
       'password_hash',
-      email.trim(),
+      trimmedEmail,
     );
   }
 
   Future<Map<String, dynamic>> signInWithPin(String pin) async {
-    final staff = await _pos.staff();
+    if (SupabaseConfig.client?.auth.currentUser == null) {
+      throw Exception('Masuk dengan email dulu sebelum memakai PIN.');
+    }
+    final staff = await _staff();
     for (final s in staff) {
       final hash = s['pin_hash'] as String?;
       if (hash == null || hash.isEmpty) continue;
       final expected = hashCredentialHex(pin.trim(), s['id'] as String);
       if (expected == hash) {
-        return _checkCredential(s, expected, 'pin_hash', s['name'] as String);
+        return _checkCredential(
+          s,
+          expected,
+          'pin_hash',
+          s['name']?.toString() ?? '',
+        );
       }
     }
-    await _pos.recordLoginAttempt(identifier: 'PIN', success: false);
+    await _recordLoginAttempt(identifier: 'PIN', success: false);
     throw Exception('PIN salah atau akun tidak aktif.');
   }
 
@@ -115,11 +203,11 @@ class AuthService {
     final lockedUntil = lockedUntilRaw == null
         ? null
         : DateTime.tryParse(lockedUntilRaw);
-    final failed = staff['failed_attempts'] as int? ?? 0;
+    final failed = intVal(staff['failed_attempts']);
     if (isLockedOut(failed, lockedUntil, now)) {
       throw Exception(lockoutMessage(lockedUntil, now));
     }
-    if (staff['is_active'] != 1) {
+    if (intVal(staff['is_active']) != 1) {
       throw Exception('Akun tidak aktif. Hubungi pemilik usaha.');
     }
     final stored = staff[field] as String?;
@@ -129,8 +217,8 @@ class AuthService {
       if (nextFailed >= maxFailedAttempts) {
         lockUntil = now.add(lockoutDuration).toIso8601String();
       }
-      await _pos.setStaffLock(staff['id'] as String, nextFailed, lockUntil);
-      await _pos.recordLoginAttempt(
+      await _setStaffLock(staff['id'] as String, nextFailed, lockUntil);
+      await _recordLoginAttempt(
         staffId: staff['id'] as String,
         identifier: identifier,
         success: false,
@@ -144,13 +232,13 @@ class AuthService {
             : 'Email atau kata sandi salah. Sisa percobaan: ${maxFailedAttempts - nextFailed}.',
       );
     }
-    await _pos.touchStaffLogin(staff['id'] as String);
-    await _pos.recordLoginAttempt(
+    await _touchStaffLogin(staff['id'] as String);
+    await _recordLoginAttempt(
       staffId: staff['id'] as String,
       identifier: identifier,
       success: true,
     );
-    await _pos.logActivity(
+    await _logActivity(
       staff['name'] as String,
       staff['role'] as String,
       'Masuk',
@@ -163,17 +251,17 @@ class AuthService {
   /// approver name, or null when the PIN does not belong to an
   /// approver. Locked and inactive accounts never approve.
   Future<String?> verifyApproverPin(String pin) async {
-    final staff = await _pos.staff();
+    final staff = await _staff();
     final now = DateTime.now();
     for (final s in staff) {
       final role = roleFromName(s['role'] as String?);
       if (!Permissions.canApproveDiscount(role)) continue;
-      if (s['is_active'] != 1) continue;
+      if (intVal(s['is_active']) != 1) continue;
       final lockedUntilRaw = s['locked_until'] as String?;
       final lockedUntil = lockedUntilRaw == null
           ? null
           : DateTime.tryParse(lockedUntilRaw);
-      if (isLockedOut(s['failed_attempts'] as int? ?? 0, lockedUntil, now)) {
+      if (isLockedOut(intVal(s['failed_attempts']), lockedUntil, now)) {
         continue;
       }
       final hash = s['pin_hash'] as String?;
@@ -193,20 +281,15 @@ class AuthService {
     if (!isValidPin(newPin)) {
       throw Exception('PIN baru harus 4 sampai 6 angka.');
     }
-    final staff = await _pos.staff();
-    final row = staff.where((s) => s['id'] == staffId).toList();
-    if (row.isEmpty) throw Exception('Akun tidak ditemukan.');
-    final current = row.first['pin_hash'] as String?;
+    final row = await _store.byId('staff_users', staffId);
+    if (row == null) throw Exception('Akun tidak ditemukan.');
+    final current = row['pin_hash'] as String?;
     if (current != hashCredentialHex(currentPin.trim(), staffId)) {
       throw Exception('PIN lama salah.');
     }
-    final db = await RanDb.instance();
-    await db.update(
-      'staff_users',
-      {'pin_hash': hashCredentialHex(newPin.trim(), staffId)},
-      where: 'id = ?',
-      whereArgs: [staffId],
-    );
+    await _store.update('staff_users', staffId, {
+      'pin_hash': hashCredentialHex(newPin.trim(), staffId),
+    });
   }
 
   Future<void> changePassword(
@@ -218,10 +301,9 @@ class AuthService {
     if (!isValidPassword(newPassword)) {
       throw Exception('Kata sandi baru minimal 6 karakter.');
     }
-    final staff = await _pos.staff();
-    final row = staff.where((s) => s['id'] == staffId).toList();
-    if (row.isEmpty) throw Exception('Akun tidak ditemukan.');
-    final current = row.first['password_hash'] as String?;
+    final row = await _store.byId('staff_users', staffId);
+    if (row == null) throw Exception('Akun tidak ditemukan.');
+    final current = row['password_hash'] as String?;
     final expected = hashCredentialHex(
       currentPassword,
       email.trim().toLowerCase(),
@@ -229,18 +311,12 @@ class AuthService {
     if (current == null || current != expected) {
       throw Exception('Kata sandi lama salah.');
     }
-    final db = await RanDb.instance();
-    await db.update(
-      'staff_users',
-      {
-        'password_hash': hashCredentialHex(
-          newPassword,
-          email.trim().toLowerCase(),
-        ),
-      },
-      where: 'id = ?',
-      whereArgs: [staffId],
-    );
+    await _store.update('staff_users', staffId, {
+      'password_hash': hashCredentialHex(
+        newPassword,
+        email.trim().toLowerCase(),
+      ),
+    });
   }
 
   Future<void> sendPasswordReset(String email) async {
@@ -250,7 +326,11 @@ class AuthService {
         'Pemulihan kata sandi butuh koneksi akun online. Hubungi pemilik usaha untuk mengatur ulang kata sandi.',
       );
     }
-    await client.auth.resetPasswordForEmail(email.trim());
+    try {
+      await client.auth.resetPasswordForEmail(email.trim());
+    } catch (_) {
+      throw Exception('Gagal mengirim email pemulihan. Coba lagi nanti.');
+    }
   }
 
   Future<void> signOut(String? name, String? role) async {
@@ -258,12 +338,12 @@ class AuthService {
     if (client != null) {
       try {
         await client.auth.signOut();
-      } catch (_) {
-        // Offline sign out still succeeds locally.
-      }
+      } catch (_) {}
     }
     if (name != null) {
-      await _pos.logActivity(name, role ?? '', 'Keluar', '');
+      try {
+        await _logActivity(name, role ?? '', 'Keluar', '');
+      } catch (_) {}
     }
   }
 

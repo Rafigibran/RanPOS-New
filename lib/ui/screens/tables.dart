@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/l10n.dart';
 import '../../core/plain_text.dart';
 import '../../core/money.dart';
-import '../../data/db.dart';
+import '../../data/store.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets.dart';

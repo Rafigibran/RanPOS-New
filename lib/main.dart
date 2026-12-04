@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'core/env_config.dart';
 import 'core/l10n.dart';
 import 'data/supabase_config.dart';
 import 'state/app_state.dart';
@@ -60,11 +61,49 @@ class RanPosApp extends ConsumerWidget {
         final resolved = L.resolve(device?.toLanguageTag(), 'system');
         return Locale(resolved);
       },
-      home: const AuthGate(),
+      home: supabaseConfigured ? const AuthGate() : const SetupNeededPage(),
       routes: {
         '/login': (_) => const LoginPage(),
         '/subscription': (_) => const SubscriptionPage(),
       },
+    );
+  }
+}
+
+/// Shown when the build received no configuration. There are no
+/// input fields here on purpose: the connection is set when the
+/// app is built, never typed into the app. Nothing is saved
+/// locally and the login screen is never reached in this state.
+class SetupNeededPage extends StatelessWidget {
+  const SetupNeededPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: const [
+              SizedBox(height: 40),
+              Text(
+                'RanPOS',
+                style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
+              ),
+              SizedBox(height: 8),
+              Text(
+                'Aplikasi belum siap dipakai.',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+              SizedBox(height: 8),
+              Text(
+                'Minta pemilik menyelesaikan penyiapan, lalu tutup dan buka lagi aplikasi ini. Data tidak tersimpan di HP ini sebelum penyiapan selesai.',
+                style: TextStyle(color: RanTheme.muted, fontSize: 15),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

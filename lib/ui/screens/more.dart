@@ -24,7 +24,6 @@ import 'staff.dart';
 import 'stock.dart';
 import 'stock_tools.dart';
 import 'subscription.dart';
-import 'sync_screen.dart';
 import 'tx_reports.dart';
 import 'returns.dart';
 
@@ -94,7 +93,6 @@ class MorePage extends ConsumerWidget {
         'Paket dan Langganan',
         () => const SubscriptionPage(),
       ),
-      (Icons.sync, 'Sinkronisasi', () => const SyncPage()),
       (
         Icons.table_restaurant,
         'Order Meja (Dine-in)',

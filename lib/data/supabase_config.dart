@@ -3,8 +3,8 @@ import '../core/env_config.dart';
 
 /// Supabase client bootstrap. Initialization only happens when the
 /// build received SUPABASE_URL and SUPABASE_ANON_KEY via --dart-define.
-/// Without them the app stays fully offline and every sync call
-/// reports "not configured" instead of crashing.
+/// Without them the app shows the setup screen in main.dart and no
+/// business data is read or written anywhere.
 class SupabaseConfig {
   static bool _initialized = false;
   static bool get initialized => _initialized;

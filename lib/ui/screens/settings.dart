@@ -1,13 +1,8 @@
-import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/l10n.dart';
 import '../../core/money.dart';
-import '../../core/plain_text.dart';
-import '../../data/supabase_backup.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -33,7 +28,6 @@ class SettingsPage extends ConsumerStatefulWidget {
 
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _loaded = false;
-  String _status = '';
   final _name = TextEditingController();
   final _address = TextEditingController();
   final _phone = TextEditingController();
@@ -120,44 +114,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     ref.read(refreshProvider.notifier).state++;
     if (mounted) {
       showPlainMessage(context, 'Pengaturan tersimpan.');
-    }
-  }
-
-  Future<void> _localBackup() async {
-    final repo = ref.read(repoProvider);
-    final backup = await repo.buildBackup();
-    final dir = await getApplicationDocumentsDirectory();
-    final file = File('${dir.path}/ranpos-backup.json');
-    await file.writeAsString(jsonEncode(backup));
-    if (mounted) {
-      setState(() => _status = 'Cadangan tersimpan di HP ini.');
-    }
-  }
-
-  Future<void> _localRestore() async {
-    final dir = await getApplicationDocumentsDirectory();
-    final file = File('${dir.path}/ranpos-backup.json');
-    if (!await file.exists()) {
-      setState(() => _status = 'Belum ada file cadangan di HP ini.');
-      return;
-    }
-    if (!mounted) return;
-    final ok = await confirmAction(
-      context,
-      title: 'Pulihkan cadangan?',
-      message:
-          'Data yang ada sekarang akan diganti dengan isi cadangan. Lanjutkan?',
-      confirmLabel: 'Pulihkan',
-    );
-    if (!ok) return;
-    try {
-      final data =
-          jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-      await ref.read(repoProvider).restoreBackup(data);
-      ref.read(refreshProvider.notifier).state++;
-      setState(() => _status = 'Cadangan berhasil dipulihkan.');
-    } catch (e) {
-      setState(() => _status = cleanUserMessage(e));
     }
   }
 
@@ -404,50 +360,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               },
             ),
             const SizedBox(height: 24),
-            const Text(
-              'Cadangan data',
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Cadangan tersimpan di HP ini. Cadangan ke server hanya bila pemilik sudah menyiapkan akun cadangan.',
-              style: TextStyle(color: RanTheme.muted, fontSize: 12),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: _localBackup,
-                    child: const Text('Buat cadangan'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: _localRestore,
-                    child: const Text('Pulihkan cadangan'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            const Text(
-              'Cadangan ke server (opsional)',
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Hanya isi dengan alamat dan kunci akses akun cadangan milik usaha. Jangan isi kunci rahasia di sini.',
-              style: TextStyle(color: RanTheme.muted, fontSize: 12),
-            ),
-            const SizedBox(height: 12),
-            _ServerBackupForm(onStatus: (s) => setState(() => _status = s)),
-            if (_status.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              RanCard(child: Text(_status)),
-            ],
-            const SizedBox(height: 24),
             SizedBox(
               width: double.infinity,
               child: OutlinedButton(
@@ -456,7 +368,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     context,
                     title: 'Hapus semua data?',
                     message:
-                        'Semua produk, transaksi, dan pengaturan akan dihapus dari HP ini. Buat cadangan dulu bila data masih dibutuhkan.',
+                        'Semua produk, transaksi, dan pengaturan akan dihapus dari database usaha. Lanjutkan?',
                   );
                   if (ok) {
                     await ref.read(repoProvider).clearAllData();
@@ -468,170 +380,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
             const SizedBox(height: 12),
             const Text(
-              'RanPOS 1.2.0, com.rafdevplay.ranpos. Data tersimpan di HP dan bisa dipakai tanpa internet.',
+              'RanPOS 1.3.0, com.rafdevplay.ranpos. Semua data tersimpan di database usaha dan butuh koneksi internet.',
               style: TextStyle(color: RanTheme.muted, fontSize: 12),
             ),
           ],
         ),
       ),
-    );
-  }
-}
-
-class _ServerBackupForm extends ConsumerStatefulWidget {
-  final void Function(String) onStatus;
-  const _ServerBackupForm({required this.onStatus});
-  @override
-  ConsumerState<_ServerBackupForm> createState() => _ServerBackupFormState();
-}
-
-class _ServerBackupFormState extends ConsumerState<_ServerBackupForm> {
-  final _url = TextEditingController();
-  final _key = TextEditingController();
-  final _email = TextEditingController();
-  final _pass = TextEditingController();
-  bool _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    SupabaseBackup.connection().then((c) {
-      if (mounted) {
-        setState(() {
-          _url.text = c.$1 ?? '';
-          _key.text = c.$2 ?? '';
-        });
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        TextField(
-          controller: _url,
-          decoration: const InputDecoration(
-            labelText: 'Alamat server cadangan',
-          ),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _key,
-          decoration: const InputDecoration(labelText: 'Kunci akses'),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _email,
-          decoration: const InputDecoration(labelText: 'Email akun'),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _pass,
-          obscureText: true,
-          decoration: const InputDecoration(labelText: 'Kata sandi akun'),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton(
-                onPressed: _busy
-                    ? null
-                    : () async {
-                        setState(() => _busy = true);
-                        try {
-                          if (SupabaseBackup.looksLikeSecretKey(_key.text)) {
-                            throw Exception(
-                              'Kunci rahasia tidak boleh dipakai di sini.',
-                            );
-                          }
-                          await SupabaseBackup.saveConnection(
-                            _url.text,
-                            _key.text,
-                          );
-                          final ok = await SupabaseBackup.testConnection(
-                            _url.text,
-                            _key.text,
-                          );
-                          widget.onStatus(
-                            ok
-                                ? 'Koneksi ke server cadangan berhasil.'
-                                : 'Koneksi ke server cadangan gagal. Periksa alamat dan kunci, lalu coba lagi.',
-                          );
-                        } catch (e) {
-                          widget.onStatus(cleanUserMessage(e));
-                        }
-                        if (mounted) setState(() => _busy = false);
-                      },
-                child: const Text('Uji koneksi'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: OutlinedButton(
-                onPressed: _busy
-                    ? null
-                    : () async {
-                        setState(() => _busy = true);
-                        try {
-                          await SupabaseBackup.saveConnection(
-                            _url.text,
-                            _key.text,
-                          );
-                          await SupabaseBackup.signIn(
-                            _url.text,
-                            _key.text,
-                            _email.text,
-                            _pass.text,
-                          );
-                          widget.onStatus('Masuk ke akun cadangan berhasil.');
-                        } catch (e) {
-                          widget.onStatus(cleanUserMessage(e));
-                        }
-                        if (mounted) setState(() => _busy = false);
-                      },
-                child: const Text('Simpan dan masuk'),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton(
-                onPressed: _busy
-                    ? null
-                    : () async {
-                        setState(() => _busy = true);
-                        try {
-                          final backup = await ref
-                              .read(repoProvider)
-                              .buildBackup();
-                          await SupabaseBackup.uploadBackup(backup);
-                          widget.onStatus('Cadangan terkirim ke server.');
-                        } catch (e) {
-                          widget.onStatus(cleanUserMessage(e));
-                        }
-                        if (mounted) setState(() => _busy = false);
-                      },
-                child: const Text('Cadangkan ke server'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: TextButton(
-                onPressed: () async {
-                  await SupabaseBackup.disconnect();
-                  widget.onStatus('Koneksi cadangan diputuskan.');
-                },
-                child: const Text('Putuskan'),
-              ),
-            ),
-          ],
-        ),
-      ],
     );
   }
 }

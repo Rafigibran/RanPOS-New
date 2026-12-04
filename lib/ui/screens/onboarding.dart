@@ -15,10 +15,10 @@ class OnboardingPage extends ConsumerStatefulWidget {
 }
 
 class _OnboardingPageState extends ConsumerState<OnboardingPage> {
-  final _name = TextEditingController(text: 'RanPOS Restaurant');
-  String _currency = 'USD';
-  String _symbol = '\$';
-  int _tax = 5;
+  final _name = TextEditingController(text: 'Usaha Saya');
+  String _currency = 'IDR';
+  String _symbol = 'Rp';
+  int _tax = 10;
   bool _busy = false;
 
   String tr(String k) => L.t(widget.lang, k);
@@ -98,9 +98,9 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
               const SizedBox(height: 8),
               TextField(
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(hintText: '5'),
+                decoration: const InputDecoration(hintText: '10'),
                 onChanged: (v) =>
-                    _tax = v.trim().isEmpty ? 5 : parseIntInput(v),
+                    _tax = v.trim().isEmpty ? 10 : parseIntInput(v),
               ),
               const SizedBox(height: 24),
               SizedBox(
@@ -113,7 +113,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                           final repo = ref.read(repoProvider);
                           await repo.saveBusiness({
                             'name': _name.text.trim().isEmpty
-                                ? 'RanPOS Restaurant'
+                                ? 'Usaha Saya'
                                 : _name.text.trim(),
                             'currency_code': _currency,
                             'currency_symbol': _symbol,

@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/auth_logic.dart';
 import '../../core/permissions.dart';
 import '../../data/auth_service.dart';
-import '../../data/db.dart';
+import '../../data/store.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets.dart';

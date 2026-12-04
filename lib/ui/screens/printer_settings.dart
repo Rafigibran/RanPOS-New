@@ -7,9 +7,9 @@ import '../theme.dart';
 import '../widgets.dart';
 
 /// Bluetooth printer settings. The saved printer and paper size
-/// live in the local database. Printing itself is only possible
-/// on a real Android phone with the printer paired; the status
-/// line always says plainly what is missing.
+/// live in the Supabase bluetooth_printers table. Printing itself
+/// is only possible on a real Android phone with the printer
+/// paired; the status line always says plainly what is missing.
 class PrinterSettingsPage extends ConsumerStatefulWidget {
   const PrinterSettingsPage({super.key});
   @override

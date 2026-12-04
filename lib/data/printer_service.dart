@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 import '../core/receipt.dart';
-import 'db.dart';
+import 'store.dart';
 import 'pos_service.dart';
 
 /// Real Bluetooth thermal printing through the device Bluetooth

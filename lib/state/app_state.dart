@@ -60,7 +60,7 @@ final themeModeProvider = StateProvider<ThemeMode>((_) => ThemeMode.light);
 /// session is active. Supabase Auth email sessions are separate.
 final staffSessionProvider = StateProvider<Map<String, String>?>((_) => null);
 
-/// Business settings loaded from SQLite, refreshed on bump.
+/// Business settings loaded from Supabase, refreshed on bump.
 final businessProvider = FutureProvider<Map<String, dynamic>?>((ref) async {
   ref.watch(refreshProvider);
   return ref.read(repoProvider).business();

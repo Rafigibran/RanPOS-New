@@ -21,6 +21,7 @@ class LoginPage extends ConsumerStatefulWidget {
 class _LoginPageState extends ConsumerState<LoginPage> {
   bool _loadingStaff = true;
   bool _hasStaff = false;
+  String? _loadError;
   bool _usePin = false;
   bool _busy = false;
   String? _error;
@@ -39,12 +40,24 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 
   Future<void> _load() async {
-    final has = await AuthService().hasAnyStaff;
-    if (mounted) {
-      setState(() {
-        _hasStaff = has;
-        _loadingStaff = false;
-      });
+    try {
+      final has = await AuthService().hasAnyStaff;
+      if (mounted) {
+        setState(() {
+          _hasStaff = has;
+          _loadError = null;
+          _loadingStaff = false;
+        });
+      }
+    } catch (e) {
+      // No silent local sign-in: when the data cannot be reached,
+      // show one plain message with a retry instead of the login form.
+      if (mounted) {
+        setState(() {
+          _loadError = cleanUserMessage(e);
+          _loadingStaff = false;
+        });
+      }
     }
   }
 
@@ -204,6 +217,39 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   Widget build(BuildContext context) {
     if (_loadingStaff) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (_loadError != null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Masuk')),
+        body: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'RanPOS',
+                style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 8),
+              Text(_loadError!),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () {
+                    setState(() {
+                      _loadingStaff = true;
+                      _loadError = null;
+                    });
+                    _load();
+                  },
+                  child: const Text('Coba lagi'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
     }
     if (!_hasStaff) return _setupScaffold();
     return Scaffold(

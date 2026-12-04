@@ -7,7 +7,7 @@ import '../../core/money.dart';
 import '../../core/plain_text.dart';
 import '../../core/permissions.dart';
 import '../../core/plans.dart';
-import '../../data/db.dart';
+import '../../data/store.dart';
 import '../../data/exports.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';

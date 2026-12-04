@@ -1,43 +1,33 @@
-# Checklist owner, RanPOS v1.2.0
+# Checklist owner, RanPOS v1.3.0
 
-Aplikasi jalan penuh offline tanpa langkah ini. Ikuti langkah
-berurutan hanya untuk fitur yang dibutuhkan. Jangan pernah
-memasukkan kunci atau kata sandi ke kode, file, atau chat
-publik. Nilai kredensial hanya diisi lewat Secrets dan
-pengaturan server oleh owner.
+Semua data tersimpan langsung di database milik owner. Tidak
+ada lagi penyimpanan data usaha di HP, tidak ada antrean
+sinkronisasi, tidak ada formulir detail backend di aplikasi,
+dan tidak ada mode offline lokal. Tanpa internet, tulis data
+gagal dengan pesan sederhana dan data tidak tersimpan di HP.
+Ikuti langkah berurutan. Jangan pernah memasukkan kunci atau
+kata sandi ke kode, file, atau chat publik. Nilai kredensial
+hanya diisi lewat Secrets oleh owner.
 
-## 1. Akun pemilik pertama dan login
+## 1. Jalankan SQL lengkap
 
-1. Buka aplikasi pertama kali. Layar masuk meminta pembuatan
-   akun pemilik pertama: nama, email, kata sandi, dan PIN.
-2. Akun karyawan ditambah dari layar Karyawan oleh Owner atau
-   Manager, dengan peran, outlet, status aktif, PIN, dan
-   kata sandi bila perlu.
-3. Masuk memakai email dan kata sandi, atau PIN karyawan untuk
-   mode offline. Setelah 5 kali gagal, akun terkunci 5 menit
-   dan layar menampilkan sisa waktu.
-4. Ganti PIN dan kata sandi dari layar Karyawan (akun sendiri)
-   atau dari layar edit karyawan (Owner atau Manager).
-5. Aplikasi mengunci otomatis setelah tidak dipakai (bawaan
-   5 menit, bisa diubah di Pengaturan). Keluar dan ganti
-   pengguna tersedia dari menu atas.
-6. Riwayat masuk dan riwayat aktivitas penting bisa dibuka
-   Owner dari layar Riwayat Aktivitas.
-
-## 2. Jalankan skema sinkronisasi (opsional)
-
-1. Buka project sinkronisasi owner.
+1. Buka project database owner.
 2. Buka SQL Editor, tempel isi
    `supabase/migrations/202612040001_ranpos_phase1.sql`, jalankan.
+   File ini mencakup semua tabel yang dipakai aplikasi,
+   termasuk tabel putaran kedua (riwayat aktivitas, voucher,
+   resep, retur supplier, pengaturan printer, dan lainnya).
+   Setiap tabel usaha punya `owner_id` dan RLS aktif di semua
+   tabel, termasuk tabel anak.
 3. Aktifkan Auth email/password di project bila belum aktif.
-4. Catat Project URL dan publishable/anon key. Jangan pernah
+4. Uji dengan dua akun: masuk dengan akun pertama, buat satu
+   produk, lalu masuk dengan akun kedua dan pastikan produk
+   itu tidak terlihat. RLS belum terverifikasi live sampai
+   uji ini dilakukan owner.
+5. Catat Project URL dan publishable/anon key. Jangan pernah
    memasukkan secret key atau service_role key ke aplikasi.
-5. Tabel baru putaran kedua (riwayat aktivitas, voucher,
-   resep, retur supplier, printer Bluetooth) tersimpan lokal
-   saja sampai skema server diperbarui. Sinkronisasi tabel
-   fase 1 tidak berubah.
 
-## 3. Isi GitHub Secrets (build CI)
+## 2. Isi GitHub Secrets (build CI)
 
 Di repo `Rafigibran/RanPOS-New`, Settings, Secrets and
 variables, Actions, buat:
@@ -46,15 +36,42 @@ variables, Actions, buat:
 - `SUPABASE_ANON_KEY`, isi publishable/anon key.
 
 Workflow meneruskannya sebagai `--dart-define`. Bila Secrets
-kosong, build tetap berhasil dan aplikasi jalan offline.
+kosong, build tetap berhasil tetapi aplikasi hanya menampilkan
+layar penyiapan tanpa kolom input dan tidak menyimpan apapun.
+Secrets harus diisi di repo RanPOS-New, karena Secrets tidak
+ikut pindah dari repo lama.
 
-## 4. Buat workflow lewat web UI (sekali saja)
+## 3. Buat workflow lewat web UI (sekali saja)
 
 File workflow tidak bisa ditulis langsung oleh konektor GitHub
 (403). Buat file `.github/workflows/flutter-ci.yml` di web UI
 GitHub dengan isi persis dari `docs/workflows/flutter-ci.yml`,
 lalu push commit apapun atau jalankan workflow manual. Unduh
 `ranpos-apk` dari Artifacts run yang hijau.
+
+## 4. Akun pemilik pertama dan login
+
+1. Instal APK dari Artifacts CI, lalu buka aplikasi. Bila
+   muncul layar penyiapan, Secrets belum terisi, ulangi
+   langkah 2 dan jalankan ulang workflow.
+2. Layar masuk meminta pembuatan akun pemilik pertama: nama,
+   email, kata sandi, dan PIN. Akun ini dibuat lewat Auth dan
+   baris karyawan di tabel database.
+3. Akun karyawan ditambah dari layar Karyawan oleh Owner atau
+   Manager, dengan peran, outlet, status aktif, PIN, dan
+   kata sandi bila perlu.
+4. Masuk memakai email dan kata sandi, atau PIN karyawan
+   setelah sesi email ada. Setelah 5 kali gagal, akun terkunci
+   5 menit dan layar menampilkan sisa waktu. Bila database
+   tidak terjangkau, login menampilkan pesan sederhana dan
+   tidak masuk dengan data lokal.
+5. Ganti PIN dan kata sandi dari layar Karyawan (akun sendiri)
+   atau dari layar edit karyawan (Owner atau Manager).
+6. Aplikasi mengunci otomatis setelah tidak dipakai (bawaan
+   5 menit, bisa diubah di Pengaturan). Keluar dan ganti
+   pengguna tersedia dari menu atas.
+7. Riwayat masuk dan riwayat aktivitas penting bisa dibuka
+   Owner dari layar Riwayat Aktivitas.
 
 ## 5. Langganan dan aktivasi paket
 
@@ -95,17 +112,21 @@ Langkah owner:
 1. Instal APK dari Artifacts CI.
 2. Uji login: buat akun pemilik pertama, tambah kasir, kunci
    setelah 5 kali gagal, kunci otomatis, ganti PIN.
-3. Uji: buat produk, jual di Kasir, bayar tunai dan split,
-   tahan dan lanjutkan transaksi, tutup shift, retur, ekspor
-   PDF dan Excel, scan barcode kamera.
-4. Uji dapur: buat meja, pindah dan gabung meja, pisah
+3. Uji tulis langsung: buat produk, jual di Kasir, bayar tunai
+   dan split, tahan dan lanjutkan transaksi, tutup shift,
+   retur, ekspor PDF dan Excel, scan barcode kamera. Setelah
+   itu buka tabel di dashboard database dan pastikan baris
+   baru ada di sana.
+4. Uji tanpa internet: matikan internet, coba simpan produk.
+   Aplikasi harus menampilkan pesan sederhana dan produk
+   tidak boleh muncul setelah internet kembali, karena data
+   tidak disimpan lokal.
+5. Uji dapur: buat meja, pindah dan gabung meja, pisah
    tagihan, ubah status pesanan di layar Dapur.
-5. Uji printer Bluetooth: nyalakan printer, pasangkan di
+6. Uji printer Bluetooth: nyalakan printer, pasangkan di
    pengaturan HP, buka Pengaturan Printer di aplikasi,
    sambungkan, cetak struk. Paket FREE menampilkan lembar
    upgrade, bukan tombol cetak.
-6. Uji sinkronisasi: masuk email/password, tekan Sinkronkan
-   Sekarang, periksa baris muncul di tabel server.
 7. Printer Bluetooth dan pembayaran live hanya boleh diklaim
    setelah diuji di perangkat dan project yang sebenarnya.
 
@@ -115,4 +136,6 @@ Langkah owner:
   dan akuntansi, prediksi stok.
 - Cetak Bluetooth thermal belum terverifikasi di perangkat.
 - Pembayaran live belum terverifikasi.
+- RLS belum terverifikasi live sampai uji dua akun di
+  langkah 1 dilakukan.
 - Tidak ada iklan di aplikasi ini.

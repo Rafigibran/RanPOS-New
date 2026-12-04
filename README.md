@@ -1,9 +1,12 @@
 # RanPOS
 
-Offline-first point of sale, built with Flutter for Android.
+Point of sale, built with Flutter for Android. All business data
+is stored directly in the owner's Supabase database. There is no
+local database for business data and no offline mode.
 Android application ID: `com.rafdevplay.ranpos`. Version
-`1.2.0+3` (putaran kedua): login dan hak akses, dapur F&B,
-cetak Bluetooth nyata, penghitung paket, voucher dan resep.
+`1.3.0+4` (round three): Supabase only, backend detail menu
+removed, login and staff data in Supabase, complete schema
+with Row Level Security on every table.
 
 Design follows the new 4-screen reference: blue header, soft blue
 background, white cards, blue primary buttons, 2-column product
@@ -66,16 +69,19 @@ original code. No reference asset was copied.
   tickets, simple recipes that reduce ingredient stock when
   recipe data exists.
 - Staff and access: app login gate, first-owner setup, email
-  and password sign-in (online service when configured, local
-  database otherwise), staff PIN sign-in for offline use,
-  Owner, Manager, Cashier and Stock Keeper roles, active and
-  inactive accounts, PIN and password change, temporary lock
-  after 5 failed attempts with remaining time shown, automatic
-  app lock after idle, sign out and switch user, cost and
-  finance visibility limits, Owner or Manager PIN approval
-  for price changes, large discounts, voids and returns,
-  activity log and login history readable by the Owner,
-  account limits enforced per plan.
+  and password sign-in through Supabase Auth, staff PIN sign-in
+  after an email session exists, staff accounts, PIN hashes,
+  lockout and login history stored in Supabase tables (never
+  in a local database), Owner, Manager, Cashier and Stock
+  Keeper roles, active and inactive accounts, PIN and password
+  change, temporary lock after 5 failed attempts with remaining
+  time shown, automatic app lock after idle, sign out and switch
+  user, cost and finance visibility limits, Owner or Manager
+  PIN approval for price changes, large discounts, voids and
+  returns, activity log and login history readable by the Owner,
+  account limits enforced per plan. If the database cannot be
+  reached, login shows a plain message and does not sign in
+  with local data.
 - Receipts: configurable business name, address, phone, tax,
   transaction number, cashier, discounts and payment methods,
   reprint, WhatsApp, email and PDF. Bluetooth thermal printing
@@ -83,20 +89,31 @@ original code. No reference asset was copied.
   default printer, 58mm and 80mm paper, live connection
   status) for STARTER and above; it has not been verified on
   a real printer, so it is never claimed as printed.
-- Offline and sync: full offline operation on SQLite, local
-  sync queue with idempotency keys, connection and sync
-  status in the UI, manual and automatic sync when online,
-  sync history, duplicate prevention on retry. Supabase is
-  the sync target. When SUPABASE_URL and SUPABASE_ANON_KEY
-  are not supplied at build time, the app runs fully offline
-  and sync reports not configured. Round-2 tables (activity
-  log, vouchers, recipes, supplier returns, Bluetooth
-  printers) are stored locally only; the Supabase migration
-  in this repo still covers the phase-1 schema.
-- Security and backup: local JSON backup and restore,
-  optional server backup snapshot, data export, local
-  credential hashes (never plain text), owner setup on first
-  launch.
+- Data storage, Supabase only: every create, change, delete
+  and read for products, stock, customers, suppliers,
+  purchases, sales, returns, shifts, promos, vouchers, staff,
+  outlets, tables, kitchen orders, subscriptions and activity
+  history goes straight to Supabase tables through the
+  Supabase client. There is no local database for business
+  data, no sync queue, no sync screen, and no form in the app
+  for entering backend details. The connection comes only
+  from the build, through `--dart-define` values from GitHub
+  Secrets. When the build has no configuration, the app shows
+  one plain setup screen with no input fields and saves
+  nothing. When there is no internet, writes fail with a plain
+  message and data is not saved locally. SharedPreferences is
+  used only for display preferences (theme, language, lock
+  time), never for business data or credentials. PDF, Excel
+  and CSV exports for sharing are kept; they are reports, not
+  database storage.
+- Security: no local JSON backup and restore, no server
+  backup form, data export, credential hashes (never plain
+  text), owner setup on first launch. The complete schema in
+  `supabase/migrations/202612040001_ranpos_phase1.sql` covers
+  every table the app uses, including round-two tables, every
+  business table has `owner_id`, and Row Level Security is
+  enabled on all tables. RLS is not claimed as verified live;
+  the owner must run the SQL and test with two accounts.
 - Settings: business profile, currency, tax, service charge,
   date and number formats from the device and currency,
   transaction numbering, payment methods, notifications,
@@ -119,7 +136,7 @@ There are no ads in this app on any plan.
 - STARTER Rp49.000 per month: 1 outlet, max 2 accounts,
   max 1.000 products, unlimited transactions under fair use,
   full product and stock management, full history, sales
-  reports, Bluetooth printing setting, offline and sync.
+  reports, Bluetooth printing setting.
 - BUSINESS Rp199.000 per month: max 3 outlets, max 15
   accounts, max 15.000 products, all Pro features, multi
   outlet dashboard, stock transfer, combined reports, per
@@ -149,9 +166,9 @@ and live payment is not verified.
   accounting integrations, stock prediction.
 - Bluetooth thermal printing on a real printer.
 - Live payments and webhook verification.
-- Live sync against a real project, on-device barcode scan,
-  and on-device visual check. These need the owner steps in
-  `docs/SETUP_OWNER.md`.
+- Live write and read against a real project, on-device
+  barcode scan, and on-device visual check. These need the
+  owner steps in `docs/SETUP_OWNER.md`.
 
 ## Money and data rules
 
@@ -180,15 +197,18 @@ Local Android builds need an Android SDK and a working Gradle
 download. In this VM the Gradle wrapper download fails on SSL,
 so the APK is built by GitHub Actions. See below.
 
-## Supabase and sync setup
+## Supabase setup, required
 
 Follow `docs/SETUP_OWNER.md`. In short: run
 `supabase/migrations/202612040001_ranpos_phase1.sql` in the
 owner project SQL Editor, set GitHub Secrets `SUPABASE_URL`
 and `SUPABASE_ANON_KEY`, and create the workflow through the
-web UI. Never put a secret key, service-role key, or
-SakuRupiah key in source code or in a file bundled with the
-app. Build-time values come only from `--dart-define`.
+web UI. There is no form in the app for backend details and
+no local offline mode: without the Secrets the build shows
+the setup screen, and without internet every write fails
+with a plain message. Never put a secret key, service-role
+key, or payment key in source code or in a file bundled with
+the app. Build-time values come only from `--dart-define`.
 
 ## Build with GitHub Actions
 

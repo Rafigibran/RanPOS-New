@@ -6,9 +6,10 @@
 # owner creates .github/workflows/flutter-ci.yml in the GitHub web UI
 # by pasting this exact file. After that, Actions runs on push.
 #
-# Supabase is optional: SUPABASE_URL and SUPABASE_ANON_KEY come from
+# Supabase is required: SUPABASE_URL and SUPABASE_ANON_KEY come from
 # repository Secrets. When they are empty the build still succeeds
-# and the app runs fully offline. Never put real keys in this file.
+# but the app shows only the setup screen and saves nothing.
+# Never put real keys in this file.
 #
 # After the workflow runs, download the APK from the run's Artifacts
 # section (ranpos-apk). The APK is debug-signed by Flutter's default
