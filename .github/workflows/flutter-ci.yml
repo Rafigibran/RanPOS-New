@@ -14,8 +14,8 @@
 # After the workflow runs, download the APK from the run's Artifacts
 # section (ranpos-apk). The APK is signed with the owner's fixed
 # release key when the ANDROID_KEYSTORE_BASE64 secret is set (see
-# docs/signing-setup.md). Without that secret the step is skipped
-# and the APK is debug-signed, as before: it installs fresh but
+# docs/signing-setup.md). Without that secret the script exits
+# early and the APK is debug-signed, as before: it installs fresh but
 # cannot update an APK signed with a different key.
 name: Flutter CI
 
@@ -79,18 +79,23 @@ jobs:
         run: flutter test
 
       - name: Restore release signing key
-        # Runs only when the owner filled the keystore secret. The
-        # values are passed through the environment and written
-        # straight to files; nothing is ever printed to the log.
-        # When the secret is empty this step is skipped silently
-        # and the build keeps its previous debug signing.
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        # Restores the owner's release keystore when the secret is
+        # filled. The values are passed through the environment and
+        # written straight to files; nothing is ever printed to the
+        # log. When the secret is empty the script below exits
+        # early and the build keeps its previous debug signing.
+        # The check lives in the script because GitHub rejects
+        # the secrets context in a step `if:` condition.
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "Release signing secret is empty; keeping debug signing."
+            exit 0
+          fi
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release.keystore
           {
             printf 'storeFile=%s\n' 'release.keystore'
