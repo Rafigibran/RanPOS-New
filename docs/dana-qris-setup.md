@@ -52,18 +52,25 @@ pesan untuk memeriksa Secret.
 
 ## 3. Deploy Function
 
-Dari Termux dengan Supabase CLI, di dalam folder repo:
+Cara utama: dari dashboard Supabase, tanpa CLI.
 
-```bash
-supabase link --project-ref <ref-proyek>
-supabase functions deploy dana-qris-create
-```
+1. Buka Edge Functions, Create a new function, nama
+   `dana-qris-create`.
+2. Hapus isi editor, lalu tempel seluruh isi file
+   `supabase/functions/dana-qris-create/index-single-file.ts`
+   (versi satu file dari Function yang sama, dibuat khusus
+   agar cukup satu tempelan).
+3. Tekan Deploy.
 
-Atau dari dashboard Supabase: Edge Functions, Create a new
-function, nama `dana-qris-create`, tempel isi
-`supabase/functions/dana-qris-create/index.ts` beserta file
-`qris.ts` di folder yang sama, lalu deploy. Function tidak
-butuh Secret lain selain `QRIS_STATIC`.
+Function tidak butuh Secret lain selain `QRIS_STATIC`, yang
+sudah diisi di langkah 2.
+
+Jalur lain, bila ingin memakai CLI: Supabase CLI tidak jalan
+di Termux, ia menolak platform Android dengan error
+`Unsupported platform: android`, seperti yang terjadi pada
+4 Des 2026. CLI hanya jalan di Linux, macOS, atau Windows,
+misalnya di dalam proot-distro Ubuntu. Di Termux langsung,
+pakai dashboard saja.
 
 ## 4. Uji
 
