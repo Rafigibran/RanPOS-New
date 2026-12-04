@@ -172,4 +172,3 @@ cannot push binary template assets. So:
 The workflow regenerates missing template binary assets
 (gradle-wrapper.jar, launcher icons, web icons) from the installed
 Flutter template before building, so only missing files are copied.
-# RanPOS-New

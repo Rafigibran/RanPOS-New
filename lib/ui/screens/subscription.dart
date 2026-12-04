@@ -155,7 +155,7 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
                             child: ElevatedButton(
                               onPressed: _busy ? null : () => _upgrade(plan),
                               child: Text(
-                                'Upgrade ke ${planName(plan)}',
+                                'Upgrade ke ${planName(plan)} via SakuRupiah',
                               ),
                             ),
                           ),
