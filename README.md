@@ -1,6 +1,6 @@
 # RanPOS
 
-Point of sale, built with Flutter for Android. Version `2.6.2+28`:
+Point of sale, built with Flutter for Android. Version `2.6.3+29`:
 fully offline, no plans, no ads, no server, no login. All business data is
 stored in a local SQLite database on the phone, every feature is
 open, and the design is modern iOS-style frosted glass, dark by
@@ -14,7 +14,7 @@ bright rim, large rounded corners, translucent app bars and a
 frosted bottom bar, in light and dark mode. No reference asset
 was copied; the code is original.
 
-## What works (v2.6.2)
+## What works (v2.6.3)
 
 - Dashboard: daily, weekly and monthly revenue, transaction count,
   profit and turnover, sales chart data from real sales, best
@@ -116,8 +116,13 @@ was copied; the code is original.
   for backend details. The app works with no internet at all.
   SharedPreferences is used only for display preferences
   (theme, language, last backup time), never for business data
-  or credentials. PDF, Excel and CSV exports for sharing are
-  kept; they are reports, not database storage.
+  or credentials. PDF, Excel and CSV exports are written to
+  the Export folder (`RanPOS/Export` on shared storage, the
+  same all-files-access rule as backups, falling back to the
+  app-specific folder) and the path is shown after each
+  export; the receipt PDF is shared from there through the
+  system share sheet, which copies the file into its own
+  cache first, so sharing works from any folder.
 - Backup: at most once every 24 hours (checked at startup and
   when the app returns to the foreground) the whole database
   is written as one JSON file into the RanPOS folder. The

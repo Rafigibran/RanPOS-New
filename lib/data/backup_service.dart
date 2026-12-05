@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'external_storage.dart';
@@ -89,37 +88,15 @@ class BackupService {
   Future<Directory> backupDirectory() async {
     if (_directoryProvider != null) return _directoryProvider();
     try {
-      if (await _storageAccess.canWriteSharedStorage()) {
-        final root = await _storageAccess.sharedStorageRoot();
-        if (root != null && root.isNotEmpty) {
-          final dir = Directory('$root/$backupFolderName');
-          await dir.create(recursive: true);
-          await _migrateFromLegacy(dir);
-          return dir;
-        }
-      }
-    } catch (_) {
-      // Fall through to the app-specific folder below.
-    }
-    try {
-      final base = await _legacyBase();
-      final dir = Directory('${base.path}/$backupFolderName');
-      await dir.create(recursive: true);
+      final dir = await resolveAccessibleFolder(
+        backupFolderName,
+        access: _storageAccess,
+      );
+      await _migrateFromLegacy(dir);
       return dir;
-    } catch (_) {
+    } on AccessibleFolderException {
       throw const BackupException('Tidak bisa membuka folder backup.');
     }
-  }
-
-  Future<Directory> _legacyBase() async {
-    Directory? base;
-    try {
-      base = await getExternalStorageDirectory();
-    } catch (_) {
-      base = null;
-    }
-    base ??= await getApplicationDocumentsDirectory();
-    return base;
   }
 
   /// Copies backup files left in the hidden app-specific folder
@@ -127,9 +104,7 @@ class BackupService {
   /// Best effort only: the old copies stay where they are.
   Future<void> _migrateFromLegacy(Directory target) async {
     try {
-      final legacy = Directory(
-        '${(await _legacyBase()).path}/$backupFolderName',
-      );
+      final legacy = await legacyAppFolder(backupFolderName);
       if (legacy.path == target.path) return;
       if (!await legacy.exists()) return;
       await migrateBackups(from: legacy, to: target);

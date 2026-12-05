@@ -1,10 +1,9 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path_provider/path_provider.dart';
 import '../../core/l10n.dart';
 import '../../core/money.dart';
 import '../../core/plain_text.dart';
+import '../../data/exports.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -370,38 +369,9 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                       final rows = await ref
                           .read(repoProvider)
                           .transactionRows(from: from, to: to);
-                      final csv = StringBuffer(
-                        'order_number,created_at,order_type,order_status,payment_status,total_minor,method,amount_minor,payment_row_status,paid_at\n',
-                      );
-                      String cell(Object? v) {
-                        final s = (v ?? '').toString().replaceAll('"', '""');
-                        return '"$s"';
-                      }
-
-                      for (final r in rows) {
-                        csv.writeln(
-                          [
-                            cell(r['display_number']),
-                            cell(r['created_at']),
-                            cell(r['order_type']),
-                            cell(r['order_status']),
-                            cell(r['payment_status']),
-                            cell(r['total_minor']),
-                            cell(r['method']),
-                            cell(r['amount_minor']),
-                            cell(r['pay_status']),
-                            cell(r['paid_at']),
-                          ].join(','),
-                        );
-                      }
-                      final dir = await getApplicationDocumentsDirectory();
-                      final file = File('${dir.path}/ranpos-report.csv');
-                      await file.writeAsString(csv.toString());
+                      final path = await ExportService().transactionsCsv(rows);
                       if (context.mounted) {
-                        showPlainMessage(
-                          context,
-                          'File CSV tersimpan: ${file.path}',
-                        );
+                        showPlainMessage(context, 'File CSV tersimpan: $path');
                       }
                     },
                     icon: const Icon(Icons.download),

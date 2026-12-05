@@ -1,17 +1,34 @@
 import 'dart:io';
 import 'package:excel/excel.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import '../core/money.dart';
+import 'external_storage.dart';
 
 /// Real file exports: PDF receipts and finance reports, and Excel
-/// workbooks for transactions. Every export writes a file into the
-/// app documents folder and returns its path. No export button in
-/// the app is a dead button.
+/// workbooks for transactions. Every export writes a file into
+/// the Export folder the owner can open from any file manager
+/// (`RanPOS/Export` on shared storage, falling back to the
+/// app-specific folder without shared-storage access) and
+/// returns its path. No export button in the app is a dead
+/// button.
 class ExportService {
+  ExportService({
+    Future<Directory> Function()? directoryProvider,
+    ExternalStorageAccess? storageAccess,
+  }) : _directoryProvider = directoryProvider,
+       _storageAccess = storageAccess ?? const ExternalStorageAccess();
+
+  final Future<Directory> Function()? _directoryProvider;
+  final ExternalStorageAccess _storageAccess;
+
   Future<String> _outPath(String fileName) async {
-    final dir = await getApplicationDocumentsDirectory();
+    final dir = _directoryProvider != null
+        ? await _directoryProvider()
+        : await resolveAccessibleFolder(
+            'RanPOS/Export',
+            access: _storageAccess,
+          );
     return '${dir.path}/$fileName';
   }
 
@@ -173,6 +190,36 @@ class ExportService {
     final bytes = excel.save();
     final path = await _outPath('laporan-transaksi.xlsx');
     await File(path).writeAsBytes(bytes!);
+    return path;
+  }
+
+  Future<String> transactionsCsv(List<Map<String, dynamic>> rows) async {
+    final csv = StringBuffer(
+      'order_number,created_at,order_type,order_status,payment_status,total_minor,method,amount_minor,payment_row_status,paid_at\n',
+    );
+    String cell(Object? v) {
+      final s = (v ?? '').toString().replaceAll('"', '""');
+      return '"$s"';
+    }
+
+    for (final r in rows) {
+      csv.writeln(
+        [
+          cell(r['display_number']),
+          cell(r['created_at']),
+          cell(r['order_type']),
+          cell(r['order_status']),
+          cell(r['payment_status']),
+          cell(r['total_minor']),
+          cell(r['method']),
+          cell(r['amount_minor']),
+          cell(r['pay_status']),
+          cell(r['paid_at']),
+        ].join(','),
+      );
+    }
+    final path = await _outPath('ranpos-report.csv');
+    await File(path).writeAsString(csv.toString());
     return path;
   }
 
