@@ -104,7 +104,11 @@ void main() {
 
     test('the app opens straight to the cashier shell', () {
       final main = File('lib/main.dart').readAsStringSync();
-      expect(main, contains('home: const ShellPage()'));
+      expect(
+        main,
+        contains('home: showSetup ? const SetupPage() : const ShellPage()'),
+      );
+      expect(main, contains('needsSetup: bizName.isEmpty'));
       expect(main, isNot(contains('AuthGate')));
       expect(main, isNot(contains('LoginPage')));
     });

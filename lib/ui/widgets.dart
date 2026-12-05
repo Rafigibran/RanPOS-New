@@ -224,17 +224,21 @@ class MoneyText extends StatelessWidget {
   final String code;
   final String symbol;
   final TextStyle? style;
+  final TextOverflow? overflow;
   const MoneyText(
     this.minor, {
     super.key,
     required this.code,
     required this.symbol,
     this.style,
+    this.overflow,
   });
   @override
   Widget build(BuildContext context) {
     return Text(
       formatMoney(minor, code, symbol),
+      maxLines: overflow == null ? null : 1,
+      overflow: overflow,
       style:
           style ?? const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
     );

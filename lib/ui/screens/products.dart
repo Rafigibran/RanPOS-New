@@ -10,6 +10,7 @@ import '../../data/exports.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'barcode_scan.dart';
 
 /// Kelola Produk, following the reference layout: a blue total
 /// inventory value card, three stat cards, then a product list with
@@ -143,7 +144,25 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
                 const SizedBox(height: 8),
                 TextField(
                   controller: barcode,
-                  decoration: const InputDecoration(labelText: 'Barcode'),
+                  decoration: InputDecoration(
+                    labelText: 'Barcode',
+                    suffixIcon: IconButton(
+                      icon: const Icon(Icons.qr_code_scanner),
+                      tooltip: 'Scan barcode dengan kamera',
+                      onPressed: () async {
+                        final scanned = await Navigator.of(ctx).push<String>(
+                          MaterialPageRoute(
+                            builder: (_) => const BarcodeScanPage(),
+                          ),
+                        );
+                        if (scanned == null || scanned.isEmpty) return;
+                        barcode.text = scanned;
+                        barcode.selection = TextSelection.fromPosition(
+                          TextPosition(offset: barcode.text.length),
+                        );
+                      },
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 8),
                 TextField(

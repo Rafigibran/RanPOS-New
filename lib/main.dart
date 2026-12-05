@@ -5,24 +5,34 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'core/l10n.dart';
 import 'core/permissions.dart';
 import 'data/backup_service.dart';
+import 'data/repository.dart';
 import 'data/store.dart';
 import 'state/app_state.dart';
+import 'ui/screens/setup.dart';
 import 'ui/screens/shell.dart';
 import 'ui/theme.dart';
 
-/// The operator for this launch: the owner staff row when one
-/// exists, otherwise the first staff row, otherwise a built-in
-/// owner. There is no login screen, so this never blocks
-/// startup: a store failure falls back to the built-in owner.
-Future<SessionUser> _resolveOperator() async {
+/// Startup state: the operator for this launch (the owner staff
+/// row when one exists, otherwise the first staff row, otherwise
+/// a built-in owner) and whether the first-run setup is needed.
+/// Setup is needed only on a fresh install: no business name
+/// saved and no staff rows. There is no login screen, so a
+/// store failure never blocks startup: it falls back to the
+/// built-in owner and skips setup, exactly as before.
+Future<({SessionUser operator, bool needsSetup})> _startup() async {
   const fallback = SessionUser(
     staffId: 'local-owner',
     name: 'Pemilik',
     role: StaffRole.owner,
   );
   try {
-    final rows = await createStore().list('staff_users', orderBy: 'name');
-    if (rows.isEmpty) return fallback;
+    final store = createStore();
+    final rows = await store.list('staff_users', orderBy: 'name');
+    final biz = await Repository(store: store).business();
+    final bizName = (biz?['name'] as String? ?? '').trim();
+    if (rows.isEmpty) {
+      return (operator: fallback, needsSetup: bizName.isEmpty);
+    }
     Map<String, dynamic>? picked;
     for (final row in rows) {
       if (roleFromName(row['role'] as String?) == StaffRole.owner) {
@@ -31,14 +41,17 @@ Future<SessionUser> _resolveOperator() async {
       }
     }
     picked ??= rows.first;
-    return SessionUser(
-      staffId: picked['id'] as String,
-      name: picked['name'] as String,
-      role: roleFromName(picked['role'] as String?),
-      outletId: picked['outlet_id'] as String?,
+    return (
+      operator: SessionUser(
+        staffId: picked['id'] as String,
+        name: picked['name'] as String,
+        role: roleFromName(picked['role'] as String?),
+        outletId: picked['outlet_id'] as String?,
+      ),
+      needsSetup: false,
     );
   } catch (_) {
-    return fallback;
+    return (operator: fallback, needsSetup: false);
   }
 }
 
@@ -53,7 +66,8 @@ Future<void> main() async {
   try {
     await BackupService().maybeAutoBackup();
   } catch (_) {}
-  final operator = await _resolveOperator();
+  final startup = await _startup();
+  final operator = startup.operator;
   runApp(
     ProviderScope(
       overrides: [
@@ -64,13 +78,14 @@ Future<void> main() async {
         currentSessionProvider.overrideWith((_) => operator),
         staffSessionProvider.overrideWith((_) => operator.toMap()),
       ],
-      child: const RanPosApp(),
+      child: RanPosApp(showSetup: startup.needsSetup),
     ),
   );
 }
 
 class RanPosApp extends ConsumerWidget {
-  const RanPosApp({super.key});
+  final bool showSetup;
+  const RanPosApp({super.key, this.showSetup = false});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final langChoice = ref.watch(languageProvider);
@@ -101,7 +116,7 @@ class RanPosApp extends ConsumerWidget {
         return Locale(resolved);
       },
       builder: (context, child) => GlassBackdrop(child: child!),
-      home: const ShellPage(),
+      home: showSetup ? const SetupPage() : const ShellPage(),
     );
   }
 }

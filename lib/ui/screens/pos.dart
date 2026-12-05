@@ -927,19 +927,28 @@ class _PosPageState extends ConsumerState<PosPage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  MoneyText(displayPrice, code: code, symbol: symbol),
-                  if (showCost)
-                    Text(
-                      'Modal ${formatMoney(it['cost_minor'] as int? ?? 0, code, symbol)}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: RanTheme.mutedOf(context),
-                      ),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    MoneyText(
+                      displayPrice,
+                      code: code,
+                      symbol: symbol,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                ],
+                    if (showCost)
+                      Text(
+                        'Modal ${formatMoney(it['cost_minor'] as int? ?? 0, code, symbol)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: RanTheme.mutedOf(context),
+                        ),
+                      ),
+                  ],
+                ),
               ),
               if (qty == 0)
                 IconButton(
@@ -955,6 +964,7 @@ class _PosPageState extends ConsumerState<PosPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
+                      visualDensity: VisualDensity.compact,
                       icon: const Icon(Icons.remove_circle_outline),
                       onPressed: () => _changeQty(it, -1),
                     ),
@@ -963,6 +973,7 @@ class _PosPageState extends ConsumerState<PosPage> {
                       style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
                     IconButton(
+                      visualDensity: VisualDensity.compact,
                       icon: const Icon(
                         Icons.add_circle,
                         color: RanTheme.accent,
@@ -1155,18 +1166,23 @@ class _PosPageState extends ConsumerState<PosPage> {
                     onChanged: (v) => _note = v,
                   ),
                   const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: promoCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Kode promo',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      ElevatedButton(
+                  // Full-width fields with the apply action inside
+                  // the field: the previous Row of an expanded
+                  // field plus a button failed to lay out inside
+                  // this bottom sheet (the button received an
+                  // infinite width), so both rows took up space
+                  // without painting anything.
+                  TextField(
+                    controller: promoCtrl,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (v) async {
+                      final c = v.trim();
+                      Navigator.pop(ctx);
+                      if (c.isNotEmpty) await _applyPromoCode(c);
+                    },
+                    decoration: InputDecoration(
+                      labelText: 'Kode promo',
+                      suffixIcon: TextButton(
                         onPressed: () async {
                           final c = promoCtrl.text.trim();
                           Navigator.pop(ctx);
@@ -1174,21 +1190,20 @@ class _PosPageState extends ConsumerState<PosPage> {
                         },
                         child: const Text('Pakai'),
                       ),
-                    ],
+                    ),
                   ),
                   const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: voucherCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Kode voucher',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      ElevatedButton(
+                  TextField(
+                    controller: voucherCtrl,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (v) async {
+                      final c = v.trim();
+                      Navigator.pop(ctx);
+                      if (c.isNotEmpty) await _applyVoucherCode(c);
+                    },
+                    decoration: InputDecoration(
+                      labelText: 'Kode voucher',
+                      suffixIcon: TextButton(
                         onPressed: () async {
                           final c = voucherCtrl.text.trim();
                           Navigator.pop(ctx);
@@ -1196,7 +1211,7 @@ class _PosPageState extends ConsumerState<PosPage> {
                         },
                         child: const Text('Pakai'),
                       ),
-                    ],
+                    ),
                   ),
                   const SizedBox(height: 12),
                   _sumRow(
