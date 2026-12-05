@@ -290,8 +290,12 @@ class Repository {
 
   Future<String> _nextDisplayNumber() async {
     final now = DateTime.now();
+    final prefixSetting = await getSetting('receipt_prefix');
+    final receiptPrefix = (prefixSetting == null || prefixSetting.isEmpty)
+        ? 'RAN'
+        : prefixSetting;
     final prefix =
-        'RAN-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}-';
+        '$receiptPrefix-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}-';
     final rows = await _store.list('sales', orderBy: 'display_number');
     var seq = 0;
     for (final row in rows) {
@@ -300,7 +304,7 @@ class Repository {
       final parsed = int.tryParse(display.split('-').last) ?? 0;
       if (parsed > seq) seq = parsed;
     }
-    return orderDisplayNumber(now, seq + 1);
+    return orderDisplayNumber(now, seq + 1, receiptPrefix);
   }
 
   // ---- orders ----

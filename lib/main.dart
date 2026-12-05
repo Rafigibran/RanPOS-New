@@ -46,7 +46,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = await SharedPreferences.getInstance();
   final savedLang = prefs.getString('ranpos_language') ?? 'system';
-  final savedTheme = prefs.getString('ranpos_theme_mode') ?? 'light';
+  final savedTheme = prefs.getString('ranpos_theme_mode') ?? 'dark';
   // The daily backup never blocks startup: a failure here only
   // means this launch skips the check, the next launch tries
   // again, and the manual button in Settings always works.

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ranpos/core/l10n.dart';
 import 'package:ranpos/core/money.dart';
+import 'package:ranpos/core/receipt.dart';
 
 void main() {
   test('tax exclusive totals', () {
@@ -29,6 +30,21 @@ void main() {
     expect(formatMoney(17000, 'IDR', 'Rp'), 'Rp17,000');
   });
 
+  test('number-format setting styles receipt amounts', () {
+    expect(formatMoneyWithStyle(17000, 'IDR', 'Rp', 'id'), 'Rp17.000');
+    expect(formatMoneyWithStyle(17000, 'IDR', 'Rp', 'en'), 'Rp17,000');
+    expect(formatMoneyWithStyle(1699, 'USD', '\$', 'id'), '\$16,99');
+    expect(formatMoneyWithStyle(1699, 'USD', '\$', 'en'), '\$16.99');
+  });
+
+  test('receipt date follows the date-format setting', () {
+    final dt = DateTime(2026, 12, 31, 21, 41);
+    expect(formatReceiptDate(dt, 'dd/mm/yyyy'), '31/12/2026 21:41');
+    expect(formatReceiptDate(dt, 'mm/dd/yyyy'), '12/31/2026 21:41');
+    expect(formatReceiptDate(dt, 'yyyy-mm-dd'), '2026-12-31 21:41');
+    expect(formatReceiptDate(dt, 'bogus'), '31/12/2026 21:41');
+  });
+
   test('change is never negative', () {
     expect(calcChange(paid: 1000, total: 1500), 0);
     expect(calcChange(paid: 2000, total: 1500), 500);
@@ -36,6 +52,10 @@ void main() {
 
   test('order display number format', () {
     expect(orderDisplayNumber(DateTime(2026, 10, 29), 3), 'RAN-20261029-0003');
+    expect(
+      orderDisplayNumber(DateTime(2026, 10, 29), 3, 'TOKO'),
+      'TOKO-20261029-0003',
+    );
   });
 
   test('locale mapping and fallback', () {

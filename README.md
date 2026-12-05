@@ -1,11 +1,11 @@
 # RanPOS
 
-Point of sale, built with Flutter for Android. Version `2.1.0+21`:
+Point of sale, built with Flutter for Android. Version `2.2.0+22`:
 fully offline, no plans, no ads, no server, no login. All business data is
 stored in a local SQLite database on the phone, every feature is
-open, and the design is modern iOS-style frosted glass. An
-automatic backup runs at most once every 24 hours into the RanPOS
-folder on the phone.
+open, and the design is modern iOS-style frosted glass, dark by
+default. An automatic backup runs at most once every 24 hours
+into the RanPOS folder on the phone.
 
 Android application ID: `com.rafdevplay.ranpos`.
 
@@ -14,7 +14,7 @@ bright rim, large rounded corners, translucent app bars and a
 frosted bottom bar, in light and dark mode. No reference asset
 was copied; the code is original.
 
-## What works (v2.1.0)
+## What works (v2.2.0)
 
 - Dashboard: daily, weekly and monthly revenue, transaction count,
   profit and turnover, sales chart data from real sales, best
@@ -80,13 +80,18 @@ was copied; the code is original.
   has a PIN set, approvals pass without a PIN; setting a PIN
   in the staff screen is what turns approval protection on.
   Activity log readable by the Owner.
-- Receipts: configurable business name, address, phone, tax,
-  transaction number, cashier, discounts and payment methods,
-  reprint, WhatsApp, email and PDF. Bluetooth thermal printing
-  uses a real Bluetooth service (paired printers, saved
-  default printer, 58mm and 80mm paper, live connection
-  status); it has not been verified on a real printer, so it
-  is never claimed as printed.
+- Receipts: configurable business name, address, phone, email,
+  receipt footer, logo file, receipt number prefix, date format
+  and number format, tax, transaction number, cashier, discounts
+  and payment methods, reprint, WhatsApp, email and PDF. Every
+  filled-in business field appears on the receipt preview, the
+  shared text, the PDF and the Bluetooth print; an empty field is
+  left off instead of showing a placeholder. The logo prints on
+  the preview and the PDF; the thermal printer is text-only, so
+  it cannot print the logo. Bluetooth thermal printing uses a
+  real Bluetooth service (paired printers, saved default printer,
+  58mm and 80mm paper, live connection status); it has not been
+  verified on a real printer, so it is never claimed as printed.
 - Data storage, local only: every create, change, delete
   and read goes to the SQLite database in
   `lib/data/schema.dart` through `lib/data/sqlite_store.dart`.

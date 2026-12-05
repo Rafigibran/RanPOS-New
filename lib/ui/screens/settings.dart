@@ -92,7 +92,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       if (_methods.isEmpty) _methods = {'cash'};
       _allowNegative = settings['allow_negative_stock'] == '1';
       _rounding = settings['round_total'] == '1';
-      _theme = prefs.getString('ranpos_theme_mode') ?? 'light';
+      _theme = prefs.getString('ranpos_theme_mode') ?? 'dark';
       _loaded = true;
     });
     _refreshLastBackupText();

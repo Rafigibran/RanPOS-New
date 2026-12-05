@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../core/l10n.dart';
 import 'package:share_plus/share_plus.dart';
@@ -8,10 +11,35 @@ import '../../data/exports.dart';
 import '../../data/printer_service.dart';
 import '../widgets.dart';
 
+/// The business logo on the receipt preview, from the logo file
+/// path in Settings. A missing path, a missing file, or a web
+/// build simply shows nothing: the logo never blocks the receipt.
+Widget _logoHeader(String logoPath) {
+  if (kIsWeb || logoPath.isEmpty) return const SizedBox.shrink();
+  try {
+    final file = File(logoPath);
+    if (!file.existsSync()) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Image.file(
+        file,
+        height: 56,
+        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+      ),
+    );
+  } catch (_) {
+    return const SizedBox.shrink();
+  }
+}
+
 /// Paper-style receipt preview for an order, with PDF share,
 /// WhatsApp text, email, and Bluetooth print actions. Bluetooth
 /// printing uses the saved printer and reports its live status;
 /// it is never claimed as printed without a device test.
+///
+/// The header, footer, date and number formats all come from the
+/// business settings the owner fills in: when a field is empty it
+/// is left off the receipt instead of showing a placeholder.
 Future<void> showReceiptDialog(
   BuildContext context, {
   required String lang,
@@ -21,6 +49,8 @@ Future<void> showReceiptDialog(
   required Map<String, dynamic>? biz,
   required String code,
   required String symbol,
+  String dateFormat = 'dd/mm/yyyy',
+  String numberFormat = 'id',
 }) {
   String tr(String k) => L.t(lang, k);
   final confirmed = payments.where((p) => p['status'] == 'confirmed').toList();
@@ -30,10 +60,11 @@ Future<void> showReceiptDialog(
   final created = DateTime.tryParse(
     order['created_at'] as String? ?? '',
   )?.toLocal();
-  final dateStr = created == null
-      ? ''
-      : '${created.day.toString().padLeft(2, '0')}/${created.month.toString().padLeft(2, '0')}/${created.year} '
-            '${created.hour.toString().padLeft(2, '0')}:${created.minute.toString().padLeft(2, '0')}';
+  final dateStr = created == null ? '' : formatReceiptDate(created, dateFormat);
+  final email = (biz?['email'] as String? ?? '').trim();
+  final footer = (biz?['receipt_footer'] as String? ?? '').trim();
+  final logoPath = (biz?['logo_path'] as String? ?? '').trim();
+  String m(int v) => formatMoneyWithStyle(v, code, symbol, numberFormat);
   // Paper stays white in both modes, so its ink is fixed dark:
   // theme text colours would be unreadable on white paper.
   final mono = const TextStyle(
@@ -72,6 +103,7 @@ Future<void> showReceiptDialog(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              _logoHeader(logoPath),
               Text(
                 (biz?['name'] as String? ?? 'RanPOS').toUpperCase(),
                 textAlign: TextAlign.center,
@@ -86,6 +118,12 @@ Future<void> showReceiptDialog(
               if ((biz?['phone'] as String? ?? '').isNotEmpty)
                 Text(
                   biz!['phone'] as String,
+                  textAlign: TextAlign.center,
+                  style: mono.copyWith(fontSize: 12, color: Colors.black54),
+                ),
+              if (email.isNotEmpty)
+                Text(
+                  email,
                   textAlign: TextAlign.center,
                   style: mono.copyWith(fontSize: 12, color: Colors.black54),
                 ),
@@ -113,16 +151,14 @@ Future<void> showReceiptDialog(
                         children: [
                           Expanded(
                             child: Text(
-                              '  ${it['quantity']} x ${formatMoney(it['price_minor'] as int, code, symbol)}',
+                              '  ${it['quantity']} x ${m(it['price_minor'] as int)}',
                               style: mono.copyWith(color: Colors.black54),
                             ),
                           ),
                           Text(
-                            formatMoney(
+                            m(
                               (it['price_minor'] as int) *
                                   (it['quantity'] as int),
-                              code,
-                              symbol,
                             ),
                             style: mono,
                           ),
@@ -134,31 +170,28 @@ Future<void> showReceiptDialog(
               const SizedBox(height: 8),
               const _DashedLine(),
               const SizedBox(height: 8),
-              line(
-                tr('subtotal'),
-                formatMoney(order['subtotal_minor'] as int, code, symbol),
-              ),
-              line(
-                tr('tax'),
-                formatMoney(order['tax_minor'] as int, code, symbol),
-              ),
-              line(tr('total'), formatMoney(total, code, symbol), bold: true),
+              line(tr('subtotal'), m(order['subtotal_minor'] as int)),
+              if ((order['discount_minor'] as int? ?? 0) > 0)
+                line('Diskon', '-${m(order['discount_minor'] as int)}'),
+              if ((order['service_minor'] as int? ?? 0) > 0)
+                line('Biaya layanan', m(order['service_minor'] as int)),
+              line(tr('tax'), m(order['tax_minor'] as int)),
+              line(tr('total'), m(total), bold: true),
               const SizedBox(height: 8),
               const _DashedLine(),
               const SizedBox(height: 8),
               for (final p in confirmed)
                 line(
                   '${tr('paymentMethod')}: ${(p['method'] as String) == 'cash' ? tr('cash') : tr('card')}',
-                  formatMoney(p['amount_minor'] as int, code, symbol),
+                  m(p['amount_minor'] as int),
                 ),
-              if (change > 0)
-                line(tr('change'), formatMoney(change, code, symbol)),
+              if (change > 0) line(tr('change'), m(change)),
               if (confirmed.isEmpty) line(tr('paymentStatus'), tr('unpaid')),
               const SizedBox(height: 8),
               const _DashedLine(),
               const SizedBox(height: 12),
               Text(
-                tr('thankYou'),
+                footer.isNotEmpty ? footer : tr('thankYou'),
                 textAlign: TextAlign.center,
                 style: mono.copyWith(fontSize: 12),
               ),
@@ -180,6 +213,13 @@ Future<void> showReceiptDialog(
                         total: total,
                         currencyCode: code,
                         currencySymbol: symbol,
+                        address: biz?['address'] as String? ?? '',
+                        phone: biz?['phone'] as String? ?? '',
+                        email: email,
+                        footer: footer,
+                        dateStr: dateStr,
+                        numberFormat: numberFormat,
+                        logoPath: logoPath,
                       );
                       await SharePlus.instance.share(
                         ShareParams(
@@ -197,6 +237,10 @@ Future<void> showReceiptDialog(
                         businessName: biz?['name'] as String? ?? 'RanPOS',
                         address: biz?['address'] as String? ?? '',
                         phone: biz?['phone'] as String? ?? '',
+                        email: email,
+                        footer: footer.isNotEmpty ? footer : 'Terima kasih.',
+                        currencyCode: code,
+                        numberFormat: numberFormat,
                         saleNumber: order['display_number'] as String,
                         createdAt: dateStr,
                         cashier: (order['cashier_name'] as String?) ?? 'Admin',
@@ -243,6 +287,10 @@ Future<void> showReceiptDialog(
                         businessName: biz?['name'] as String? ?? 'RanPOS',
                         address: biz?['address'] as String? ?? '',
                         phone: biz?['phone'] as String? ?? '',
+                        email: email,
+                        footer: footer.isNotEmpty ? footer : 'Terima kasih.',
+                        currencyCode: code,
+                        numberFormat: numberFormat,
                         saleNumber: order['display_number'] as String,
                         createdAt: dateStr,
                         cashier: (order['cashier_name'] as String?) ?? 'Kasir',

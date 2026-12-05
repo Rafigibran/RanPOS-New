@@ -43,7 +43,7 @@ final refreshProvider = StateProvider<int>((_) => 0);
 final languageProvider = StateProvider<String>((_) => 'system');
 
 /// Light or dark, persisted in app_settings under theme_mode.
-final themeModeProvider = StateProvider<ThemeMode>((_) => ThemeMode.light);
+final themeModeProvider = StateProvider<ThemeMode>((_) => ThemeMode.dark);
 
 /// Operator display name and role name, mirroring the session
 /// above for screens that only need the map form.

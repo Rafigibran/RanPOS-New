@@ -26,22 +26,38 @@ const Map<String, String> currencySymbols = {
 bool isZeroDecimal(String code) =>
     const {'IDR', 'JPY', 'KRW', 'VND'}.contains(code.toUpperCase());
 
-String formatMoney(int minor, String code, String symbol) {
+String formatMoney(int minor, String code, String symbol) =>
+    formatMoneyWithStyle(minor, code, symbol, 'en');
+
+/// Amount formatting that follows the number-format setting from
+/// Settings: 'id' groups thousands with dots and uses a comma for
+/// decimals (1.000,50), 'en' groups with commas and uses a dot
+/// (1,000.50). Receipts use this; the rest of the app keeps the
+/// plain [formatMoney] form.
+String formatMoneyWithStyle(
+  int minor,
+  String code,
+  String symbol,
+  String numberFormat,
+) {
   final negative = minor < 0;
   final abs = minor.abs();
+  final thousandsSep = numberFormat == 'id' ? '.' : ',';
+  final decimalSep = numberFormat == 'id' ? ',' : '.';
+  final sign = negative ? '-' : '';
   if (isZeroDecimal(code)) {
-    return '${negative ? '-' : ''}$symbol${_thousands(abs)}';
+    return '$sign$symbol${_grouped(abs, thousandsSep)}';
   }
   final whole = abs ~/ 100;
   final cents = abs % 100;
-  return '${negative ? '-' : ''}$symbol${_thousands(whole)}.${cents.toString().padLeft(2, '0')}';
+  return '$sign$symbol${_grouped(whole, thousandsSep)}$decimalSep${cents.toString().padLeft(2, '0')}';
 }
 
-String _thousands(int n) {
+String _grouped(int n, String sep) {
   final s = n.toString();
   final out = StringBuffer();
   for (var i = 0; i < s.length; i++) {
-    if (i > 0 && (s.length - i) % 3 == 0) out.write(',');
+    if (i > 0 && (s.length - i) % 3 == 0) out.write(sep);
     out.write(s[i]);
   }
   return out.toString();
@@ -109,9 +125,12 @@ int parseIntInput(String s) {
   return int.tryParse(digits) ?? 0;
 }
 
-/// Order display numbers: RAN-20261029-0001 style, date + sequence.
-String orderDisplayNumber(DateTime now, int sequence) {
+/// Order display numbers: PREFIX-20261029-0001 style, date +
+/// sequence. The prefix comes from the receipt_prefix setting in
+/// Settings and defaults to RAN, so a changed prefix applies to
+/// every new sale number.
+String orderDisplayNumber(DateTime now, int sequence, [String prefix = 'RAN']) {
   final d =
       '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
-  return 'RAN-$d-${sequence.toString().padLeft(4, '0')}';
+  return '$prefix-$d-${sequence.toString().padLeft(4, '0')}';
 }

@@ -26,7 +26,27 @@ class ExportService {
     required int total,
     required String currencyCode,
     required String currencySymbol,
+    String address = '',
+    String phone = '',
+    String email = '',
+    String footer = 'Terima kasih.',
+    String dateStr = '',
+    String numberFormat = 'id',
+    String logoPath = '',
   }) async {
+    String m(int v) =>
+        formatMoneyWithStyle(v, currencyCode, currencySymbol, numberFormat);
+    // The logo is optional and best-effort: a missing or unreadable
+    // file simply leaves the receipt without a logo.
+    pw.MemoryImage? logo;
+    if (logoPath.trim().isNotEmpty) {
+      try {
+        final bytes = await File(logoPath.trim()).readAsBytes();
+        if (bytes.isNotEmpty) logo = pw.MemoryImage(bytes);
+      } catch (_) {
+        logo = null;
+      }
+    }
     final doc = pw.Document();
     doc.addPage(
       pw.Page(
@@ -34,11 +54,19 @@ class ExportService {
         build: (ctx) => pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
+            if (logo != null) ...[
+              pw.Image(logo, height: 48),
+              pw.SizedBox(height: 8),
+            ],
             pw.Text(
               businessName,
               style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
             ),
+            if (address.isNotEmpty) pw.Text(address),
+            if (phone.isNotEmpty) pw.Text(phone),
+            if (email.isNotEmpty) pw.Text(email),
             pw.Text('Struk $saleNumber'),
+            if (dateStr.isNotEmpty) pw.Text(dateStr),
             pw.SizedBox(height: 12),
             for (final line in lines)
               pw.Row(
@@ -48,31 +76,23 @@ class ExportService {
                     child: pw.Text('${line['item_name']} x${line['quantity']}'),
                   ),
                   pw.Text(
-                    formatMoney(
-                      (line['price_minor'] as int) * (line['quantity'] as int),
-                      currencyCode,
-                      currencySymbol,
-                    ),
+                    m((line['price_minor'] as int) * (line['quantity'] as int)),
                   ),
                 ],
               ),
             pw.Divider(),
+            pw.Text('Subtotal: ${m(subtotal)}'),
+            if (discount > 0) pw.Text('Diskon: ${m(discount)}'),
+            if (service > 0) pw.Text('Biaya layanan: ${m(service)}'),
+            pw.Text('Pajak: ${m(tax)}'),
             pw.Text(
-              'Subtotal: ${formatMoney(subtotal, currencyCode, currencySymbol)}',
-            ),
-            if (discount > 0)
-              pw.Text(
-                'Diskon: ${formatMoney(discount, currencyCode, currencySymbol)}',
-              ),
-            if (service > 0)
-              pw.Text(
-                'Biaya layanan: ${formatMoney(service, currencyCode, currencySymbol)}',
-              ),
-            pw.Text('Pajak: ${formatMoney(tax, currencyCode, currencySymbol)}'),
-            pw.Text(
-              'TOTAL: ${formatMoney(total, currencyCode, currencySymbol)}',
+              'TOTAL: ${m(total)}',
               style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
             ),
+            if (footer.isNotEmpty) ...[
+              pw.SizedBox(height: 12),
+              pw.Text(footer),
+            ],
           ],
         ),
       ),

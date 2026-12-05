@@ -37,6 +37,18 @@ class _HomePageState extends ConsumerState<HomePage> {
     return tr('greetingEvening');
   }
 
+  /// The greeting names a real person only: the built-in fallback
+  /// operator (staffId 'local-owner', shown as 'Pemilik') is a role,
+  /// not a name, so with no staff row the greeting stands alone
+  /// instead of calling the owner 'Pemilik'.
+  String _greetingText() {
+    final session = ref.read(currentSessionProvider);
+    if (session == null || session.staffId == 'local-owner') {
+      return greeting();
+    }
+    return '${greeting()}, ${session.name}';
+  }
+
   /// Stat card with a fixed-height label area: long labels may wrap to two
   /// lines, but the number below always stays aligned across cards.
   Widget _statCard({
@@ -221,7 +233,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                               ),
                             ),
                             Text(
-                              '${greeting()}, ${session?.name ?? 'Admin'}',
+                              _greetingText(),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(

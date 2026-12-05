@@ -75,26 +75,8 @@ class _ShellPageState extends ConsumerState<ShellPage>
       L.t(resolved, 'tables'),
       L.t(resolved, 'more'),
     ];
-    final session = ref.watch(currentSessionProvider);
     return Scaffold(
-      appBar: _tab == 0
-          ? null
-          : AppBar(
-              title: Text(titles[_tab]),
-              actions: [
-                if (session != null)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Center(
-                      child: Text(
-                        session.name,
-                        style: const TextStyle(fontSize: 13),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+      appBar: _tab == 0 ? null : AppBar(title: Text(titles[_tab])),
       body: _tab == 0 ? SafeArea(child: pages[_tab]) : pages[_tab],
       bottomNavigationBar: ClipRect(
         child: BackdropFilter(

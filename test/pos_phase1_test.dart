@@ -118,8 +118,8 @@ void main() {
       );
       expect(text, contains('RanPOS Test'));
       expect(text, contains('RAN-20261204-0001'));
-      expect(text, contains('TOTAL: Rp13200'));
-      expect(text, contains('Kembalian: Rp1800'));
+      expect(text, contains('TOTAL: Rp13.200'));
+      expect(text, contains('Kembalian: Rp1.800'));
       expect(text.contains('—'), false);
     });
   });
