@@ -5,6 +5,7 @@ import '../core/env_config.dart';
 import '../core/permissions.dart';
 import 'auth_bridge_service.dart';
 import 'firebase_auth_service.dart';
+import 'firebase_config.dart';
 import 'store.dart';
 import 'supabase_config.dart';
 
@@ -490,11 +491,11 @@ class AuthService {
   }
 
   Future<void> sendPasswordReset(String email) async {
-    // Firebase owns reset emails when it is configured: the link
+    // Firebase owns reset emails when it initialized: the link
     // opens the handler page on the owner's domain, which applies
     // the reset and syncs the new password back to Supabase. When
-    // Firebase is not configured, the Supabase reset page is used.
-    if (firebaseConfigured) {
+    // Firebase is not initialized, the Supabase reset page is used.
+    if (FirebaseConfig.initialized) {
       await FirebaseAuthService().sendPasswordReset(email.trim());
       return;
     }
@@ -522,7 +523,7 @@ class AuthService {
   /// confirmation to the Supabase account so sign-in stops being
   /// blocked. Returns true when the account is confirmed.
   Future<bool> verifyEmailViaFirebase(String email, String password) async {
-    if (!firebaseConfigured) return false;
+    if (!FirebaseConfig.initialized) return false;
     try {
       return await FirebaseAuthService().confirmEmail(email.trim(), password);
     } on AuthBridgeUnavailable {
@@ -536,7 +537,7 @@ class AuthService {
   /// the new password to the Supabase account. Returns true when
   /// the passwords match again.
   Future<bool> recoverPasswordViaFirebase(String email, String password) async {
-    if (!firebaseConfigured) return false;
+    if (!FirebaseConfig.initialized) return false;
     try {
       return await FirebaseAuthService().recoverAfterReset(
         email.trim(),

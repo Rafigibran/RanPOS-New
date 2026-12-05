@@ -5,7 +5,7 @@ RanPOS memakai dua sistem auth yang berjalan bersamaan, sesuai perintah pemilik:
 - **Supabase Auth** tetap yang utama: masuk aplikasi, sesi, PIN karyawan, dan semua aturan akses database (RLS) memeriksa sesi Supabase.
 - **Firebase Auth** hanya untuk email reset kata sandi dan email verifikasi. Akun Firebase adalah cermin akun Supabase (email dan kata sandi yang sama). Hasil aksi email disalin kembali ke akun Supabase oleh Edge Function `firebase-auth-sync`, memakai service role key yang tidak pernah keluar dari server.
 
-Bila Firebase belum disiapkan, aplikasi otomatis memakai email reset dan konfirmasi dari Supabase (halaman `docs/reset-password.html`). Tidak ada yang rusak sebelum penyiapan selesai.
+Bila Firebase belum disiapkan, aplikasi otomatis memakai email reset dan konfirmasi dari Supabase (halaman `docs/reset-password.html`). Tidak ada yang rusak sebelum penyiapan selesai. Sejak file `android/app/google-services.json` masuk ke repo, Firebase di APK aktif tanpa Secret; yang masih harus disiapkan pemilik adalah langkah 1 (proyek dan template email), langkah 3 (halaman aksi), dan langkah 4 (Edge Function).
 
 ## 1. Buat proyek Firebase
 
@@ -17,14 +17,16 @@ Bila Firebase belum disiapkan, aplikasi otomatis memakai email reset dan konfirm
 
 ## 2. Isi GitHub Secrets dan ganti workflow
 
-Di repo `RanPOS-New`, Settings, Secrets and variables, Actions, tambah:
+File `android/app/google-services.json` (proyek `ranpos-new`, package `com.rafdevplay.ranpos`) sudah ada di repo, dan plugin Google Services sudah dipasang, jadi **APK tidak butuh Secret Firebase**: konfigurasi Android dibaca dari file tersebut. Secret di bawah ini hanya diperlukan untuk build web, yang tidak membaca file tersebut.
+
+Di repo `RanPOS-New`, Settings, Secrets and variables, Actions, tambah bila build web dipakai:
 
 - `FIREBASE_API_KEY` = nilai `apiKey`
 - `FIREBASE_APP_ID` = nilai `appId`
 - `FIREBASE_MESSAGING_SENDER_ID` = nilai `messagingSenderId`
 - `FIREBASE_PROJECT_ID` = nilai `projectId`
 
-Lalu ganti file `.github/workflows/flutter-ci.yml` lewat web UI dengan salinan terbaru di `docs/workflows/flutter-ci.yml` (salinan itu sudah menambahkan keempat nilai di atas sebagai `--dart-define`). Bila Secrets kosong, build tetap jalan tetapi Firebase nonaktif dan aplikasi memakai jalur Supabase.
+Lalu ganti file `.github/workflows/flutter-ci.yml` lewat web UI dengan salinan terbaru di `docs/workflows/flutter-ci.yml` (salinan itu sudah menambahkan keempat nilai di atas sebagai `--dart-define`). Bila Secrets kosong, build APK tetap memakai Firebase lewat file `google-services.json`; build web memakai jalur Supabase.
 
 ## 3. Unggah halaman aksi ke domain
 

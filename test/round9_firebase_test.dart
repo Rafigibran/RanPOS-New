@@ -86,9 +86,9 @@ void main() {
       expect(firebaseConfigured, isFalse);
     });
 
-    test('reset routes through Firebase when configured', () {
+    test('reset routes through Firebase when it initialized', () {
       final source = File('lib/data/auth_service.dart').readAsStringSync();
-      expect(source, contains('if (firebaseConfigured)'));
+      expect(source, contains('FirebaseConfig.initialized'));
       expect(source, contains('FirebaseAuthService().sendPasswordReset'));
       expect(source, contains('resetPasswordForEmail'));
     });
@@ -126,6 +126,22 @@ void main() {
       expect(page, contains('ISI-DENGAN-FIREBASE-API-KEY'));
       expect(page, contains('ISI-DENGAN-ANON-KEY-RANPOS'));
       expect(page, isNot(contains('eyJ')));
+    });
+
+    test('the committed google-services file matches this app', () {
+      final raw = File('android/app/google-services.json').readAsStringSync();
+      final parsed = jsonDecode(raw) as Map<String, dynamic>;
+      final clients = parsed['client'] as List<dynamic>;
+      expect(clients, isNotEmpty);
+      final first = clients.first as Map<String, dynamic>;
+      final info = first['client_info'] as Map<String, dynamic>;
+      final android = info['android_client_info'] as Map<String, dynamic>;
+      expect(android['package_name'], 'com.rafdevplay.ranpos');
+      expect(parsed['project_info'], isNotNull);
+      final settings = File('android/settings.gradle.kts').readAsStringSync();
+      expect(settings, contains('com.google.gms.google-services'));
+      final appBuild = File('android/app/build.gradle.kts').readAsStringSync();
+      expect(appBuild, contains('com.google.gms.google-services'));
     });
   });
 }

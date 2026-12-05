@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/auth_logic.dart';
-import '../../core/env_config.dart';
 import '../../core/permissions.dart';
 import '../../core/plain_text.dart';
 import '../../core/remembered_email.dart';
 import '../../data/auth_service.dart';
 import '../../data/auth_bridge_service.dart';
 import '../../data/firebase_auth_service.dart';
+import '../../data/firebase_config.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -273,11 +273,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
     setState(() => _busy = true);
     try {
-      // Verification emails go through Firebase when it is
-      // configured, landing on the owner's domain page. The
+      // Verification emails go through Firebase when it
+      // initialized, landing on the owner's domain page. The
       // Supabase resend stays as the fallback when Firebase is
       // off or the password field is empty.
-      if (firebaseConfigured && _password.text.isNotEmpty) {
+      if (FirebaseConfig.initialized && _password.text.isNotEmpty) {
         await FirebaseAuthService().sendVerificationEmail(
           _email.text.trim(),
           _password.text,
