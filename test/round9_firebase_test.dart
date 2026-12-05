@@ -140,6 +140,10 @@ void main() {
       expect(parsed['project_info'], isNotNull);
       final settings = File('android/settings.gradle.kts').readAsStringSync();
       expect(settings, contains('com.google.gms.google-services'));
+      // 4.4.4 is the current 4.4 line, stated compatible with
+      // AGP 8.x and the Firebase BoM; 4.4.2 failed the CI APK
+      // build (run #17, only the Build APK step red).
+      expect(settings, contains('version "4.4.4"'));
       final appBuild = File('android/app/build.gradle.kts').readAsStringSync();
       expect(appBuild, contains('com.google.gms.google-services'));
     });
