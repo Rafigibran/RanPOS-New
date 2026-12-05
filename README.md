@@ -1,6 +1,6 @@
 # RanPOS
 
-Point of sale, built with Flutter for Android. Version `2.4.0+24`:
+Point of sale, built with Flutter for Android. Version `2.4.1+25`:
 fully offline, no plans, no ads, no server, no login. All business data is
 stored in a local SQLite database on the phone, every feature is
 open, and the design is modern iOS-style frosted glass, dark by
@@ -14,7 +14,7 @@ bright rim, large rounded corners, translucent app bars and a
 frosted bottom bar, in light and dark mode. No reference asset
 was copied; the code is original.
 
-## What works (v2.4.0)
+## What works (v2.4.1)
 
 - Dashboard: daily, weekly and monthly revenue, transaction count,
   profit and turnover, sales chart data from real sales, best
@@ -30,6 +30,10 @@ was copied; the code is original.
   recorded payments, split payment, partial payment, receipt
   preview with PDF share, WhatsApp text and email, and history
   from the cashier screen.
+- Launcher icon: the owner's RP monogram artwork, in every
+  density, plus adaptive and round icons. The Flutter default
+  icon is gone. The CI template-restore step only copies
+  missing files, so it never overwrites these icons.
 - First-run setup: on a fresh install the app asks for the
   business name and the owner name before the cashier opens.
   The business name is saved with the IDR and 10 percent tax
