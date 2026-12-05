@@ -4,10 +4,24 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ranpos/data/backup_service.dart';
+import 'package:ranpos/data/external_storage.dart';
 import 'package:ranpos/data/memory_store.dart';
 import 'package:ranpos/data/schema.dart';
 import 'package:ranpos/data/store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class FakeStorageAccess extends ExternalStorageAccess {
+  FakeStorageAccess({required this.granted, this.root});
+
+  final bool granted;
+  final String? root;
+
+  @override
+  Future<bool> canWriteSharedStorage() async => granted;
+
+  @override
+  Future<String?> sharedStorageRoot() async => root;
+}
 
 /// Backup export, restore, the 24 hour rule, and pruning, against
 /// a memory store and a temporary folder. Nothing touches the
@@ -148,4 +162,56 @@ void main() {
   test('lastBackupAt is null before any backup', () async {
     expect(await service.lastBackupAt(), isNull);
   });
+
+  test('shared storage root is used when access is granted', () async {
+    final root = await Directory.systemTemp.createTemp('ranpos-shared-');
+    try {
+      final granted = BackupService(
+        store: store,
+        storageAccess: FakeStorageAccess(granted: true, root: root.path),
+        prefs: await SharedPreferences.getInstance(),
+      );
+      final dir = await granted.backupDirectory();
+      expect(dir.path, '${root.path}/RanPOS');
+      await seed();
+      final file = await granted.runBackup();
+      expect(file.path, startsWith('${root.path}/RanPOS/'));
+      expect(await file.exists(), isTrue);
+    } finally {
+      await root.delete(recursive: true);
+    }
+  });
+
+  test('without shared access the folder cannot open in tests', () async {
+    final denied = BackupService(
+      store: store,
+      storageAccess: FakeStorageAccess(granted: false),
+      prefs: await SharedPreferences.getInstance(),
+    );
+    await expectLater(
+      denied.backupDirectory(),
+      throwsA(isA<BackupException>()),
+    );
+  });
+
+  test(
+    'migrateBackups copies missing JSON files and keeps existing ones',
+    () async {
+      final from = await Directory.systemTemp.createTemp('ranpos-mig-from-');
+      final to = await Directory.systemTemp.createTemp('ranpos-mig-to-');
+      try {
+        await File('${from.path}/a.json').writeAsString('{"a":1}');
+        await File('${from.path}/b.json').writeAsString('{"b":2}');
+        await File('${from.path}/notes.txt').writeAsString('hi');
+        await File('${to.path}/b.json').writeAsString('keep');
+        await migrateBackups(from: from, to: to);
+        expect(await File('${to.path}/a.json').readAsString(), '{"a":1}');
+        expect(await File('${to.path}/b.json').readAsString(), 'keep');
+        expect(await File('${to.path}/notes.txt').exists(), isFalse);
+      } finally {
+        await from.delete(recursive: true);
+        await to.delete(recursive: true);
+      }
+    },
+  );
 }

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'external_storage.dart';
 import 'schema.dart';
 import 'store.dart';
 
@@ -15,6 +16,26 @@ class BackupException implements Exception {
   const BackupException(this.message);
   @override
   String toString() => message;
+}
+
+/// Copies `*.json` backup files from [from] into [to],
+/// skipping names already present at the destination. Used once
+/// when backups move from the hidden app-specific folder to
+/// shared storage. Never deletes the sources.
+Future<void> migrateBackups({
+  required Directory from,
+  required Directory to,
+}) async {
+  await to.create(recursive: true);
+  final entries = await from.list().toList();
+  for (final entry in entries) {
+    if (entry is! File) continue;
+    final name = entry.uri.pathSegments.last;
+    if (!name.endsWith('.json')) continue;
+    final destination = File('${to.path}/$name');
+    if (await destination.exists()) continue;
+    await entry.copy(destination.path);
+  }
 }
 
 /// Backup of the whole local database as one JSON file in the
@@ -28,14 +49,17 @@ class BackupService {
   final DataStore _store;
   final Future<Directory> Function()? _directoryProvider;
   final SharedPreferences? _prefsOverride;
+  final ExternalStorageAccess _storageAccess;
 
   BackupService({
     DataStore? store,
     Future<Directory> Function()? directoryProvider,
     SharedPreferences? prefs,
+    ExternalStorageAccess? storageAccess,
   }) : _store = store ?? createStore(),
        _directoryProvider = directoryProvider,
-       _prefsOverride = prefs;
+       _prefsOverride = prefs,
+       _storageAccess = storageAccess ?? const ExternalStorageAccess();
 
   /// Preference key holding the last automatic or manual backup
   /// time as an ISO-8601 string.
@@ -55,8 +79,39 @@ class BackupService {
       _prefsOverride ?? await SharedPreferences.getInstance();
 
   /// The RanPOS folder, created when it does not exist yet.
+  ///
+  /// The folder lives on shared storage (`/storage/emulated/0/RanPOS`)
+  /// when the app may write there, so the owner can open it from
+  /// any file manager. Without that access it falls back to the
+  /// app-specific folder, which Android hides from file managers.
+  /// An explicit [directoryProvider] always wins; it is the test
+  /// seam and keeps existing callers unchanged.
   Future<Directory> backupDirectory() async {
     if (_directoryProvider != null) return _directoryProvider();
+    try {
+      if (await _storageAccess.canWriteSharedStorage()) {
+        final root = await _storageAccess.sharedStorageRoot();
+        if (root != null && root.isNotEmpty) {
+          final dir = Directory('$root/$backupFolderName');
+          await dir.create(recursive: true);
+          await _migrateFromLegacy(dir);
+          return dir;
+        }
+      }
+    } catch (_) {
+      // Fall through to the app-specific folder below.
+    }
+    try {
+      final base = await _legacyBase();
+      final dir = Directory('${base.path}/$backupFolderName');
+      await dir.create(recursive: true);
+      return dir;
+    } catch (_) {
+      throw const BackupException('Tidak bisa membuka folder backup.');
+    }
+  }
+
+  Future<Directory> _legacyBase() async {
     Directory? base;
     try {
       base = await getExternalStorageDirectory();
@@ -64,9 +119,21 @@ class BackupService {
       base = null;
     }
     base ??= await getApplicationDocumentsDirectory();
-    final dir = Directory('${base.path}/$backupFolderName');
-    await dir.create(recursive: true);
-    return dir;
+    return base;
+  }
+
+  /// Copies backup files left in the hidden app-specific folder
+  /// into the shared folder, skipping names already present.
+  /// Best effort only: the old copies stay where they are.
+  Future<void> _migrateFromLegacy(Directory target) async {
+    try {
+      final legacy = Directory(
+        '${(await _legacyBase()).path}/$backupFolderName',
+      );
+      if (legacy.path == target.path) return;
+      if (!await legacy.exists()) return;
+      await migrateBackups(from: legacy, to: target);
+    } catch (_) {}
   }
 
   Future<DateTime?> lastBackupAt() async {

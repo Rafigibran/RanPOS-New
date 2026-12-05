@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/l10n.dart';
 import '../../core/money.dart';
 import '../../data/backup_service.dart';
+import '../../data/external_storage.dart';
 import '../../data/update_check.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
@@ -58,6 +59,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _rounding = false;
   String _theme = 'light';
   String? _lastBackupText;
+  String? _backupFolderPath;
+  bool _backupFolderShared = false;
   bool _backupBusy = false;
   bool _updateBusy = false;
   String? _currentVersion;
@@ -101,6 +104,47 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       _loaded = true;
     });
     _refreshLastBackupText();
+    _refreshBackupFolder();
+  }
+
+  Future<void> _refreshBackupFolder() async {
+    try {
+      final dir = await BackupService().backupDirectory();
+      final shared = await const ExternalStorageAccess()
+          .canWriteSharedStorage();
+      if (!mounted) return;
+      setState(() {
+        _backupFolderPath = dir.path;
+        _backupFolderShared = shared;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _backupFolderPath = null;
+        _backupFolderShared = false;
+      });
+    }
+  }
+
+  Future<void> _enableSharedFolder() async {
+    const access = ExternalStorageAccess();
+    if (await access.canWriteSharedStorage()) {
+      await _refreshBackupFolder();
+      if (mounted) {
+        showPlainMessage(
+          context,
+          'Folder backup sudah di tempat yang bisa dibuka.',
+        );
+      }
+      return;
+    }
+    await access.openManageStorageSettings();
+    if (mounted) {
+      showPlainMessage(
+        context,
+        'Aktifkan akses semua file untuk RanPOS di Pengaturan, lalu kembali dan ketuk tombol ini lagi.',
+      );
+    }
   }
 
   Future<void> _refreshLastBackupText() async {
@@ -120,6 +164,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     try {
       final file = await BackupService().runBackup(manual: true);
       await _refreshLastBackupText();
+      await _refreshBackupFolder();
       if (mounted) {
         showPlainMessage(
           context,
@@ -509,8 +554,30 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Setiap 24 jam aplikasi otomatis menyimpan salinan semua data ke folder RanPOS di HP ini. Backup lama otomatis dihapus setelah 7 backup, backup manual tidak pernah dihapus.',
+                    'Setiap 24 jam aplikasi otomatis menyimpan salinan semua data ke folder RanPOS. Backup lama otomatis dihapus setelah 7 backup, backup manual tidak pernah dihapus.',
                   ),
+                  const SizedBox(height: 6),
+                  if (_backupFolderPath != null)
+                    Text(
+                      'Folder: $_backupFolderPath.',
+                      style: TextStyle(color: RanTheme.mutedOf(context)),
+                    ),
+                  if (_backupFolderPath != null && !_backupFolderShared) ...[
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Folder ini masih di dalam data aplikasi dan tidak bisa dibuka dari file manager. Pindahkan ke penyimpanan utama supaya bisa dibuka.',
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton(
+                        onPressed: _enableSharedFolder,
+                        child: const Text(
+                          'Pindahkan ke folder yang bisa dibuka',
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 6),
                   Text(
                     _lastBackupText == null

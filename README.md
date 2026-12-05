@@ -1,6 +1,6 @@
 # RanPOS
 
-Point of sale, built with Flutter for Android. Version `2.6.1+27`:
+Point of sale, built with Flutter for Android. Version `2.6.2+28`:
 fully offline, no plans, no ads, no server, no login. All business data is
 stored in a local SQLite database on the phone, every feature is
 open, and the design is modern iOS-style frosted glass, dark by
@@ -14,7 +14,7 @@ bright rim, large rounded corners, translucent app bars and a
 frosted bottom bar, in light and dark mode. No reference asset
 was copied; the code is original.
 
-## What works (v2.6.1)
+## What works (v2.6.2)
 
 - Dashboard: daily, weekly and monthly revenue, transaction count,
   profit and turnover, sales chart data from real sales, best
@@ -120,15 +120,22 @@ was copied; the code is original.
   kept; they are reports, not database storage.
 - Backup: at most once every 24 hours (checked at startup and
   when the app returns to the foreground) the whole database
-  is written as one JSON file into the RanPOS folder on the
-  phone. Automatic backups are pruned to the newest 7; manual
-  backups from Settings are never pruned. Settings also has
-  restore from a backup file, which replaces all data after
-  one confirmation. The backup file holds every table, so a
-  restore rebuilds the database exactly. Backup format
-  version 2 (v2.1.0): v2.0.0 backup files are not restored,
-  because the staff table no longer carries email, password,
-  and login columns.
+  is written as one JSON file into the RanPOS folder. The
+  folder lives on shared storage (`/storage/emulated/0/RanPOS`)
+  when the app holds all-files access (Android 11 and above;
+  granted once by the owner in system Settings, offered from
+  the backup section in Settings), so it opens from any file
+  manager. Without that access the folder falls back to the
+  app-specific location, which Android hides. Backups left in
+  the old folder are copied over the first time the shared
+  folder is used. Automatic backups are pruned to the newest
+  7; manual backups from Settings are never pruned. Settings
+  also has restore from a backup file, which replaces all
+  data after one confirmation. The backup file holds every
+  table, so a restore rebuilds the database exactly. Backup
+  format version 2 (v2.1.0): v2.0.0 backup files are not
+  restored, because the staff table no longer carries email,
+  password, and login columns.
 - Donation: Settings has a Saweria donation link
   (https://saweria.co/rafdev) that opens in the browser.
 - Settings: business profile, currency, tax, service charge,
