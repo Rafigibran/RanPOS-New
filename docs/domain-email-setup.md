@@ -1,5 +1,12 @@
 # Domain ranpos.biz.id untuk RanPOS: reset kata sandi dan email pengirim
 
+> Sejak 1.4.0, reset kata sandi dan verifikasi email dikirim lewat
+> Firebase Auth (lihat `docs/firebase-auth-setup.md`), dan halaman
+> aksi Firebase ada di `docs/firebase-action.html`. Langkah di
+> bawah ini tetap berlaku sebagai jalur cadangan bila Firebase
+> belum disiapkan: aplikasi memakai jalur Supabase ini otomatis
+> selama Secret Firebase kosong.
+
 Domain dipakai untuk dua hal yang berbeda. Keduanya opsional
 untuk satu sama lain: reset kata sandi jalan tanpa email
 pengirim khusus, dan email pengirim khusus jalan tanpa halaman

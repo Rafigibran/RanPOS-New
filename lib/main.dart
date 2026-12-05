@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/env_config.dart';
 import 'core/l10n.dart';
+import 'data/firebase_config.dart';
 import 'data/supabase_config.dart';
 import 'state/app_state.dart';
 import 'ui/screens/login.dart';
@@ -14,6 +15,7 @@ import 'ui/theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SupabaseConfig.initIfConfigured();
+  await FirebaseConfig.initIfConfigured();
   final prefs = await SharedPreferences.getInstance();
   final savedLang = prefs.getString('ranpos_language') ?? 'system';
   final savedTheme = prefs.getString('ranpos_theme_mode') ?? 'light';

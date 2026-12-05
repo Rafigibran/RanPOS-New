@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/auth_logic.dart';
+import '../../core/env_config.dart';
 import '../../core/permissions.dart';
 import '../../core/plain_text.dart';
 import '../../core/remembered_email.dart';
 import '../../data/auth_service.dart';
+import '../../data/auth_bridge_service.dart';
+import '../../data/firebase_auth_service.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -204,10 +207,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       _staffRowMissing = false;
     });
     try {
-      final staff = await AuthService().signInWithEmail(
-        _email.text.trim(),
-        _password.text,
-      );
+      final staff = await _attemptEmailSignIn();
       await _markOwnerKnown();
       await _rememberEmail();
       _setSession(staff);
@@ -226,6 +226,46 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
   }
 
+  /// One sign-in attempt, with one Firebase healing retry. A
+  /// password reset through Firebase changes only the Firebase
+  /// password until the sync runs, and an email Firebase already
+  /// verified still blocks Supabase until the confirmation is
+  /// copied over. In both cases the typed password is proven to
+  /// Firebase, the sync runs, and the sign-in is tried once more.
+  /// Anything else fails with the real error.
+  Future<Map<String, dynamic>> _attemptEmailSignIn() async {
+    try {
+      return await AuthService().signInWithEmail(
+        _email.text.trim(),
+        _password.text,
+      );
+    } on AuthFailure catch (e) {
+      if (e.kind != AuthFailureKind.invalidCredentials &&
+          e.kind != AuthFailureKind.emailNotConfirmed) {
+        rethrow;
+      }
+      bool healed;
+      try {
+        healed = e.kind == AuthFailureKind.invalidCredentials
+            ? await AuthService().recoverPasswordViaFirebase(
+                _email.text.trim(),
+                _password.text,
+              )
+            : await AuthService().verifyEmailViaFirebase(
+                _email.text.trim(),
+                _password.text,
+              );
+      } on AuthBridgeUnavailable catch (syncError) {
+        throw Exception(syncError.message);
+      }
+      if (!healed) rethrow;
+      return await AuthService().signInWithEmail(
+        _email.text.trim(),
+        _password.text,
+      );
+    }
+  }
+
   Future<void> _resendConfirmation() async {
     if (_email.text.trim().isEmpty) {
       setState(() => _error = 'Isi email dulu.');
@@ -233,12 +273,29 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
     setState(() => _busy = true);
     try {
-      await AuthService().resendConfirmationEmail(_email.text.trim());
-      if (mounted) {
-        showPlainMessage(
-          context,
-          'Email konfirmasi dikirim ulang. Periksa kotak masuk email kamu.',
+      // Verification emails go through Firebase when it is
+      // configured, landing on the owner's domain page. The
+      // Supabase resend stays as the fallback when Firebase is
+      // off or the password field is empty.
+      if (firebaseConfigured && _password.text.isNotEmpty) {
+        await FirebaseAuthService().sendVerificationEmail(
+          _email.text.trim(),
+          _password.text,
         );
+        if (mounted) {
+          showPlainMessage(
+            context,
+            'Email verifikasi dikirim ulang. Buka tautan di email, lalu tekan Masuk lagi.',
+          );
+        }
+      } else {
+        await AuthService().resendConfirmationEmail(_email.text.trim());
+        if (mounted) {
+          showPlainMessage(
+            context,
+            'Email konfirmasi dikirim ulang. Periksa kotak masuk email kamu.',
+          );
+        }
       }
     } catch (e) {
       if (mounted) setState(() => _error = cleanUserMessage(e));

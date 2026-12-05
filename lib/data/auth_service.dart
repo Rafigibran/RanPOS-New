@@ -3,6 +3,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/auth_logic.dart';
 import '../core/env_config.dart';
 import '../core/permissions.dart';
+import 'auth_bridge_service.dart';
+import 'firebase_auth_service.dart';
 import 'store.dart';
 import 'supabase_config.dart';
 
@@ -192,6 +194,7 @@ class AuthService {
     }
     final existing = await _staffByEmail(trimmedEmail);
     if (existing != null) {
+      await _mirrorFirebase(trimmedEmail, password);
       return EnsureOwnerResult(staff: existing, recovered: true);
     }
     final id = newId();
@@ -211,11 +214,22 @@ class AuthService {
     };
     await _store.insert('staff_users', row);
     await _logActivity(name.trim(), 'Owner', 'Buat akun pemilik', '');
+    await _mirrorFirebase(trimmedEmail, password);
     return EnsureOwnerResult(
       staff: row,
       recovered: alreadyRegistered,
       createdStaffRow: alreadyRegistered,
     );
+  }
+
+  /// Mirrors the account to Firebase Auth so reset and
+  /// verification emails can go through Firebase. Best effort
+  /// only: the Supabase account already works without it, and a
+  /// missing mirror is healed at the next sign-in recovery.
+  Future<void> _mirrorFirebase(String email, String password) async {
+    try {
+      await FirebaseAuthService().ensureMirrorUser(email, password);
+    } catch (_) {}
   }
 
   Future<Map<String, dynamic>> signInWithEmail(
@@ -463,9 +477,27 @@ class AuthService {
         email.trim().toLowerCase(),
       ),
     });
+    // Keep the Firebase mirror in step. A failure here never
+    // blocks the change: the login-time recovery heals the
+    // mirror the next time the user resets through Firebase.
+    try {
+      await FirebaseAuthService().syncPasswordChange(
+        email,
+        currentPassword,
+        newPassword,
+      );
+    } catch (_) {}
   }
 
   Future<void> sendPasswordReset(String email) async {
+    // Firebase owns reset emails when it is configured: the link
+    // opens the handler page on the owner's domain, which applies
+    // the reset and syncs the new password back to Supabase. When
+    // Firebase is not configured, the Supabase reset page is used.
+    if (firebaseConfigured) {
+      await FirebaseAuthService().sendPasswordReset(email.trim());
+      return;
+    }
     final client = SupabaseConfig.client;
     if (client == null) {
       throw Exception(
@@ -483,6 +515,37 @@ class AuthService {
       );
     } catch (_) {
       throw Exception('Gagal mengirim email pemulihan. Coba lagi nanti.');
+    }
+  }
+
+  /// After Firebase verified the email address, copies that
+  /// confirmation to the Supabase account so sign-in stops being
+  /// blocked. Returns true when the account is confirmed.
+  Future<bool> verifyEmailViaFirebase(String email, String password) async {
+    if (!firebaseConfigured) return false;
+    try {
+      return await FirebaseAuthService().confirmEmail(email.trim(), password);
+    } on AuthBridgeUnavailable {
+      rethrow;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// After the user reset the password through Firebase, copies
+  /// the new password to the Supabase account. Returns true when
+  /// the passwords match again.
+  Future<bool> recoverPasswordViaFirebase(String email, String password) async {
+    if (!firebaseConfigured) return false;
+    try {
+      return await FirebaseAuthService().recoverAfterReset(
+        email.trim(),
+        password,
+      );
+    } on AuthBridgeUnavailable {
+      rethrow;
+    } catch (_) {
+      return false;
     }
   }
 

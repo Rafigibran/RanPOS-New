@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>RanPOS: Atur Ulang Kata Sandi</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; background: #f4f6f8; color: #1c2733; margin: 0; padding: 24px 16px; }
+  .card { max-width: 420px; margin: 48px auto; background: #fff; border-radius: 12px; padding: 24px; box-shadow: 0 2px 12px rgba(0,0,0,.08); }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  p { font-size: 15px; line-height: 1.5; }
+  label { display: block; font-size: 14px; margin: 14px 0 4px; }
+  input { width: 100%; box-sizing: border-box; padding: 11px 12px; font-size: 16px; border: 1px solid #c6ced6; border-radius: 8px; }
+  button { width: 100%; margin-top: 18px; padding: 12px; font-size: 16px; font-weight: 700; color: #fff; background: #0e85c3; border: 0; border-radius: 8px; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  .error { color: #b3261e; }
+  .ok { color: #1e7b34; }
+  .warn { background: #fff4e5; border: 1px solid #e8a33d; border-radius: 8px; padding: 12px; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1 id="title">RanPOS</h1>
+  <p id="message">Memeriksa tautan...</p>
+  <form id="form" hidden>
+    <label for="password">Kata sandi baru</label>
+    <input id="password" type="password" autocomplete="new-password" minlength="6" required>
+    <label for="confirm">Ulangi kata sandi baru</label>
+    <input id="confirm" type="password" autocomplete="new-password" minlength="6" required>
+    <button id="submit" type="submit">Simpan kata sandi baru</button>
+  </form>
+  <p id="note" class="warn" hidden></p>
+</div>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+  getAuth,
+  verifyPasswordResetCode,
+  confirmPasswordReset,
+  applyActionCode,
+  signInWithEmailAndPassword,
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+// Pemilik mengisi sendiri dari Firebase console (Project Settings,
+// Your apps, Web app) dan dari Supabase dashboard (Project Settings,
+// API). Nilai-nilai ini adalah konfigurasi publik aplikasi web,
+// bukan kunci rahasia server. Jangan menaruh service role key di sini.
+const FIREBASE_CONFIG = {
+  apiKey: "ISI-DENGAN-FIREBASE-API-KEY",
+  authDomain: "ISI-DENGAN-PROJECT-ID.firebaseapp.com",
+  projectId: "ISI-DENGAN-PROJECT-ID",
+};
+const SUPABASE_URL = "https://CONTOH.supabase.co";
+const SUPABASE_ANON_KEY = "ISI-DENGAN-ANON-KEY-RANPOS";
+
+const title = document.getElementById("title");
+const message = document.getElementById("message");
+const form = document.getElementById("form");
+const note = document.getElementById("note");
+
+function showError(text) {
+  message.textContent = text;
+  message.className = "error";
+}
+
+function showOk(text) {
+  message.textContent = text;
+  message.className = "ok";
+}
+
+const params = new URLSearchParams(location.search);
+const mode = params.get("mode");
+const code = params.get("oobCode");
+
+if (
+  FIREBASE_CONFIG.apiKey.startsWith("ISI-DENGAN") ||
+  FIREBASE_CONFIG.projectId.startsWith("ISI-DENGAN") ||
+  SUPABASE_URL.includes("CONTOH") ||
+  SUPABASE_ANON_KEY.startsWith("ISI-DENGAN")
+) {
+  title.textContent = "Halaman belum disiapkan";
+  showError("Halaman ini belum diisi konfigurasi pemilik. Minta pemilik menyelesaikan penyiapan, lalu buka tautan dari email yang baru.");
+} else if (!mode || !code) {
+  showError("Tautan tidak lengkap. Minta tautan baru dari aplikasi RanPOS lewat menu Lupa kata sandi.");
+} else if (mode === "resetPassword") {
+  const auth = getAuth(initializeApp(FIREBASE_CONFIG));
+  title.textContent = "Atur ulang kata sandi";
+  message.textContent = "Masukkan kata sandi baru untuk akun RanPOS kamu.";
+  form.hidden = false;
+  let email = "";
+  try {
+    email = await verifyPasswordResetCode(auth, code);
+  } catch {
+    form.hidden = true;
+    showError("Tautan sudah tidak berlaku atau sudah dipakai. Minta tautan baru dari aplikasi RanPOS lewat menu Lupa kata sandi.");
+  }
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const password = document.getElementById("password").value;
+    const confirm = document.getElementById("confirm").value;
+    if (password.length < 6) {
+      showError("Kata sandi baru minimal 6 karakter.");
+      return;
+    }
+    if (password !== confirm) {
+      showError("Kata sandi baru tidak sama dengan ulangannya.");
+      return;
+    }
+    const submit = document.getElementById("submit");
+    submit.disabled = true;
+    try {
+      await confirmPasswordReset(auth, code, password);
+    } catch {
+      showError("Tautan sudah tidak berlaku atau sudah dipakai. Minta tautan baru dari aplikasi RanPOS.");
+      return;
+    }
+    // Selaraskan kata sandi baru ke akun Supabase lewat Edge
+    // Function. Bila sinkronisasi belum siap, aplikasi akan
+    // mencobanya lagi otomatis saat kamu masuk.
+    try {
+      const cred = await signInWithEmailAndPassword(auth, email, password);
+      const idToken = await cred.user.getIdToken();
+      const res = await fetch(SUPABASE_URL.replace(/\/+$/, "") + "/functions/v1/firebase-auth-sync", {
+        method: "POST",
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: "Bearer " + SUPABASE_ANON_KEY,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ action: "sync-password", idToken: idToken, password: password }),
+      });
+      if (!res.ok) throw new Error("sync failed");
+      showOk("Kata sandi sudah diganti dan diselaraskan. Buka aplikasi RanPOS dan masuk dengan kata sandi baru.");
+    } catch {
+      note.hidden = false;
+      note.textContent = "Kata sandi di Firebase sudah diganti, tetapi sinkronisasi ke aplikasi belum berhasil. Buka aplikasi RanPOS dan masuk dengan kata sandi baru, aplikasi akan mencoba menyelaraskan otomatis.";
+      showOk("Kata sandi sudah diganti. Buka aplikasi RanPOS dan masuk dengan kata sandi baru.");
+    }
+    form.hidden = true;
+  });
+} else if (mode === "verifyEmail") {
+  const auth = getAuth(initializeApp(FIREBASE_CONFIG));
+  title.textContent = "Verifikasi email";
+  try {
+    await applyActionCode(auth, code);
+    showOk("Email terverifikasi. Buka aplikasi RanPOS dan masuk; aplikasi akan menyelesaikan verifikasi saat kamu masuk.");
+  } catch {
+    showError("Tautan sudah tidak berlaku atau sudah dipakai. Minta email verifikasi baru dari aplikasi RanPOS.");
+  }
+} else {
+  showError("Tautan ini tidak dikenali. Minta tautan baru dari aplikasi RanPOS.");
+}
+</script>
+</body>
+</html>
