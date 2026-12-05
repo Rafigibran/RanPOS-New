@@ -1,24 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/money.dart';
 import '../../core/permissions.dart';
 import '../../core/plans.dart';
 import '../../data/sekalipay_service.dart';
 import '../../data/supabase_config.dart';
-import 'sekalipay_payment.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
 /// Subscription plans with visible usage counters and plan-limit
 /// enforcement. Upgrade flow: choose a plan, create an invoice
-/// through the payment gateway, record it as pending, and activate
-/// only after the payment is confirmed, either by the gateway
-/// webhook or by checking the invoice status. When the gateway is
-/// unavailable, choosing a plan records it as pending right away
-/// so the owner can still activate it with a PIN after receiving
-/// the payment outside the app. No fake success is ever shown:
-/// until activation, the old plan stays active.
+/// through the payment gateway, record it as pending, and open the
+/// gateway payment page in the browser. Payment is confirmed by
+/// the gateway webhook or by checking the invoice status, and the
+/// plan activates only after confirmation. The pending card keeps
+/// a button to reopen the payment page and a button to check the
+/// status. When the gateway is unavailable, choosing a plan
+/// records it as pending right away so the owner can still
+/// activate it with a PIN after receiving the payment outside the
+/// app. No fake success is ever shown: until activation, the old
+/// plan stays active.
 class SubscriptionPage extends ConsumerStatefulWidget {
   const SubscriptionPage({super.key});
   @override
@@ -74,24 +77,30 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
         return;
       }
       if (!mounted) return;
-      final paid = await showSekaliPayPaymentDialog(
-        context,
-        plan: plan,
-        invoice: invoice,
-      );
-      if (paid != true || !mounted) return;
-      final result = await service.checkStatus(reference);
       ref.read(refreshProvider.notifier).state++;
+      // Payment happens on the gateway website, not inside the
+      // app: open its payment page in the browser. The pending
+      // card below keeps the invoice reachable and checkable when
+      // the user comes back.
+      var opened = false;
+      try {
+        opened = await launchUrl(
+          Uri.parse(invoice.paymentLink),
+          mode: LaunchMode.externalApplication,
+        );
+      } catch (_) {
+        opened = false;
+      }
       if (!mounted) return;
-      if (result.paid) {
+      if (opened) {
         showPlainMessage(
           context,
-          'Pembayaran diterima. Paket ${planName(plan)} sudah aktif.',
+          'Halaman pembayaran dibuka di browser. Setelah membayar, kembali ke aplikasi dan tekan Periksa status pembayaran di halaman ini.',
         );
       } else {
         showPlainMessage(
           context,
-          'Pembayaran belum diterima. Bila sudah membayar, tunggu sebentar lalu tekan Periksa status pembayaran di halaman ini.',
+          'Halaman pembayaran tidak bisa dibuka. Tekan Buka halaman bayar pada kartu tertunda di halaman ini.',
         );
       }
     } on SekaliPayUnavailable {
@@ -136,6 +145,49 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
         showPlainMessage(
           context,
           'Pembayaran belum diterima. Bila sudah membayar, tunggu sebentar lalu periksa lagi.',
+        );
+      }
+    } on SekaliPayUnavailable catch (e) {
+      if (mounted) showPlainMessage(context, e.message);
+    } catch (e) {
+      if (mounted) showPlainMessage(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openPendingPayment(String reference) async {
+    setState(() => _busy = true);
+    try {
+      final result = await SekaliPayService().checkStatus(reference);
+      if (!mounted) return;
+      if (result.paid) {
+        ref.read(refreshProvider.notifier).state++;
+        showPlainMessage(context, 'Pembayaran diterima. Paket sudah aktif.');
+        return;
+      }
+      final link = result.paymentLink;
+      if (link == null || link.isEmpty) {
+        showPlainMessage(
+          context,
+          'Halaman pembayaran tidak tersedia. Coba lagi nanti.',
+        );
+        return;
+      }
+      var opened = false;
+      try {
+        opened = await launchUrl(
+          Uri.parse(link),
+          mode: LaunchMode.externalApplication,
+        );
+      } catch (_) {
+        opened = false;
+      }
+      if (!mounted) return;
+      if (!opened) {
+        showPlainMessage(
+          context,
+          'Halaman pembayaran tidak bisa dibuka. Coba lagi nanti.',
         );
       }
     } on SekaliPayUnavailable catch (e) {
@@ -272,6 +324,18 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
                       ),
                       if (sub?['external_ref'] != null &&
                           sub!['external_ref'] != 'owner-activated') ...[
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton(
+                            onPressed: _busy
+                                ? null
+                                : () => _openPendingPayment(
+                                    sub['external_ref'] as String,
+                                  ),
+                            child: const Text('Buka halaman bayar'),
+                          ),
+                        ),
                         const SizedBox(height: 8),
                         SizedBox(
                           width: double.infinity,

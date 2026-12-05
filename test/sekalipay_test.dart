@@ -247,18 +247,61 @@ void main() {
     );
   });
 
+  group('error mapping', () {
+    test('an unknown gateway code is shown for diagnosis', () {
+      final message = sekaliPayErrorMessage('SOME_NEW_CODE', 400);
+      expect(message, contains('Pembayaran tidak bisa dibuat'));
+      expect(message, contains('SOME_NEW_CODE'));
+    });
+
+    test('a validation failure keeps the plain data message', () {
+      expect(
+        sekaliPayErrorMessage('VALIDATION_FAILED', 400),
+        contains('Data pembayaran belum lengkap'),
+      );
+    });
+
+    test('a body without a code reports the HTTP status', () async {
+      final service = serviceWith(
+        (_) async => http.Response('<html>bad gateway</html>', 502),
+      );
+      await expectLater(
+        service.createInvoice(
+          plan: PlanId.starter,
+          merchantRefId: 'RANPOS-STARTER-1-AB12',
+          customerName: 'Pemilik',
+          customerEmail: 'pemilik@contoh.id',
+          customerPhone: '081200000000',
+        ),
+        throwsA(
+          isA<SekaliPayError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('Pembayaran tidak bisa dibuat'), contains('502')),
+          ),
+        ),
+      );
+    });
+  });
+
   group('status check', () {
     test('paid and completed both count as paid', () async {
       for (final status in ['paid', 'completed']) {
         final service = serviceWith(
           (_) async => http.Response(
-            jsonEncode({'status': status, 'invoice': 'SPY1', 'total': 49075}),
+            jsonEncode({
+              'status': status,
+              'invoice': 'SPY1',
+              'total': 49075,
+              'payment_link': 'https://sekalipay.com/payment/SPY1',
+            }),
             200,
           ),
         );
         final result = await service.checkStatus('RANPOS-STARTER-1-AB12');
         expect(result.paid, isTrue);
         expect(result.status, status);
+        expect(result.paymentLink, 'https://sekalipay.com/payment/SPY1');
       }
     });
 

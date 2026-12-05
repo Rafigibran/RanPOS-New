@@ -81,7 +81,14 @@ String sekaliPayErrorMessage(String? code, int status) {
       if (status == 422) {
         return 'Data pembayaran belum lengkap. Periksa data usaha di Pengaturan, lalu coba lagi.';
       }
-      return 'Pembayaran tidak bisa dibuat. Coba lagi nanti.';
+      // Sementara, sampai penyebab pastinya diketahui dari kode
+      // galat server: kode atau status ditampilkan apa adanya di
+      // akhir pesan, supaya pemilik bisa mengirimkannya dan
+      // pesan ini diganti kalimat biasa. Bukan teks permanen.
+      if (code != null && code.isNotEmpty) {
+        return 'Pembayaran tidak bisa dibuat. Coba lagi nanti. (Kode: $code)';
+      }
+      return 'Pembayaran tidak bisa dibuat. Coba lagi nanti. (Status: $status)';
   }
 }
 
@@ -266,8 +273,8 @@ class SekaliPayService {
             'Layanan pembayaran belum disiapkan. Hubungi pemilik usaha untuk mengaktifkan pembayaran langganan, atau minta aktivasi manual dengan PIN pemilik.',
           );
         }
-        throw const SekaliPayError(
-          'Pembayaran tidak bisa dibuat. Coba lagi nanti.',
+        throw SekaliPayError(
+          'Pembayaran tidak bisa dibuat. Coba lagi nanti. (Status: ${res.statusCode})',
         );
       }
       if (code == 'GATEWAY_NOT_CONFIGURED' ||
@@ -319,9 +326,18 @@ class SekaliPayService {
   /// Returns the latest invoice status. [paid] is true for both
   /// the production `paid` status and the sandbox `completed`
   /// status. When paid, the server has already activated the plan.
-  Future<({String status, bool paid, String? invoice, int? total})> checkStatus(
-    String merchantRefId,
-  ) async {
+  /// [paymentLink] is the gateway payment page, so a pending
+  /// invoice can be reopened in the browser.
+  Future<
+    ({
+      String status,
+      bool paid,
+      String? invoice,
+      int? total,
+      String? paymentLink,
+    })
+  >
+  checkStatus(String merchantRefId) async {
     final body = await _post({
       'action': 'status',
       'merchant_ref_id': merchantRefId,
@@ -332,6 +348,7 @@ class SekaliPayService {
       paid: status == 'paid' || status == 'completed',
       invoice: body['invoice'] as String?,
       total: (body['total'] as num?)?.toInt(),
+      paymentLink: body['payment_link'] as String?,
     );
   }
 }
