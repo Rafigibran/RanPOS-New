@@ -9,6 +9,12 @@ import 'pos_service.dart';
 /// print happened when the printer did not accept the text.
 /// Printing is only attempted on a real Android device; on web
 /// and desktop the methods report that the printer is not ready.
+///
+/// Every plugin call carries a timeout: print_bluetooth_thermal
+/// 1.2.1 can wait forever when the Bluetooth permission is missing
+/// on Android 12 and newer (fixed upstream in 1.2.4, which needs
+/// Flutter 3.44, newer than this project's 3.38). A hung call must
+/// turn into a plain "try again" message, never a frozen screen.
 class PrinterResult {
   final bool ok;
   final String message;
@@ -31,14 +37,18 @@ class BluetoothPrinterService {
       );
     }
     try {
-      final enabled = await PrintBluetoothThermal.bluetoothEnabled;
+      final enabled = await PrintBluetoothThermal.bluetoothEnabled.timeout(
+        const Duration(seconds: 10),
+      );
       if (!enabled) {
         return const PrinterResult(
           false,
           'Bluetooth HP belum menyala. Nyalakan Bluetooth, lalu coba lagi.',
         );
       }
-      final connected = await PrintBluetoothThermal.connectionStatus;
+      final connected = await PrintBluetoothThermal.connectionStatus.timeout(
+        const Duration(seconds: 10),
+      );
       final saved = await _pos.defaultBluetoothPrinter();
       if (saved == null) {
         return const PrinterResult(
@@ -64,7 +74,9 @@ class BluetoothPrinterService {
   Future<List<({String name, String mac})>> pairedPrinters() async {
     if (!await isSupported) return const [];
     try {
-      final list = await PrintBluetoothThermal.pairedBluetooths;
+      final list = await PrintBluetoothThermal.pairedBluetooths.timeout(
+        const Duration(seconds: 15),
+      );
       return list.map((b) => (name: b.name, mac: b.macAdress)).toList();
     } catch (_) {
       return const [];
@@ -79,7 +91,9 @@ class BluetoothPrinterService {
       );
     }
     try {
-      final ok = await PrintBluetoothThermal.connect(macPrinterAddress: mac);
+      final ok = await PrintBluetoothThermal.connect(
+        macPrinterAddress: mac,
+      ).timeout(const Duration(seconds: 20));
       if (!ok) {
         return const PrinterResult(
           false,
@@ -105,7 +119,9 @@ class BluetoothPrinterService {
 
   Future<PrinterResult> disconnect() async {
     try {
-      await PrintBluetoothThermal.disconnect;
+      await PrintBluetoothThermal.disconnect.timeout(
+        const Duration(seconds: 10),
+      );
       return const PrinterResult(true, 'Printer diputuskan.');
     } catch (_) {
       return const PrinterResult(false, 'Printer belum siap.');
@@ -122,7 +138,7 @@ class BluetoothPrinterService {
       for (final line in lines) {
         final ok = await PrintBluetoothThermal.writeString(
           printText: PrintTextSize(size: 2, text: '$line\n'),
-        );
+        ).timeout(const Duration(seconds: 15));
         if (!ok) {
           return const PrinterResult(
             false,

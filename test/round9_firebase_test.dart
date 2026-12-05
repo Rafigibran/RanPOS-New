@@ -153,6 +153,11 @@ void main() {
       );
       final appBuild = File('android/app/build.gradle.kts').readAsStringSync();
       expect(appBuild, contains('com.google.gms.google-services'));
+      // Kotlin 2.4 rejects the String form of kotlinOptions.jvmTarget;
+      // the compilerOptions DSL is required.
+      expect(appBuild, contains('compilerOptions'));
+      expect(appBuild, contains('JvmTarget.JVM_17'));
+      expect(appBuild, isNot(contains('kotlinOptions {')));
     });
   });
 }
