@@ -144,6 +144,13 @@ void main() {
       // AGP 8.x and the Firebase BoM; 4.4.2 failed the CI APK
       // build (run #17, only the Build APK step red).
       expect(settings, contains('version "4.4.4"'));
+      // Kotlin 2.4.21 reads the Kotlin 2.4 metadata of the Firebase
+      // Android BoM 35 libraries; 2.2.20 failed the CI APK build
+      // with "was compiled with an incompatible version of Kotlin".
+      expect(
+        settings,
+        contains('org.jetbrains.kotlin.android") version "2.4.21"'),
+      );
       final appBuild = File('android/app/build.gradle.kts').readAsStringSync();
       expect(appBuild, contains('com.google.gms.google-services'));
     });
