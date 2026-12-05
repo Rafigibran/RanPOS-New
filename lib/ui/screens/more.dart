@@ -18,7 +18,6 @@ import 'purchases.dart';
 import 'reports.dart';
 import 'settings.dart';
 import 'shifts.dart';
-import 'staff.dart';
 import 'stock.dart';
 import 'stock_tools.dart';
 import 'tx_reports.dart';
@@ -58,7 +57,6 @@ class MorePage extends ConsumerWidget {
       (Icons.schedule, 'Shift dan Kas', () => const ShiftsPage()),
       (Icons.keyboard_return, 'Retur', () => const ReturnsPage()),
       (Icons.discount, 'Diskon dan Promo', () => const PromosPage()),
-      (Icons.badge, 'Karyawan dan Hak Akses', () => const StaffPage()),
       (Icons.history, 'Riwayat Aktivitas', () => const ActivityLogPage()),
       (Icons.print, 'Printer Bluetooth', () => const PrinterSettingsPage()),
       (

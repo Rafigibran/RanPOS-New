@@ -1,6 +1,6 @@
 # RanPOS
 
-Point of sale, built with Flutter for Android. Version `2.4.1+25`:
+Point of sale, built with Flutter for Android. Version `2.5.0+26`:
 fully offline, no plans, no ads, no server, no login. All business data is
 stored in a local SQLite database on the phone, every feature is
 open, and the design is modern iOS-style frosted glass, dark by
@@ -14,7 +14,7 @@ bright rim, large rounded corners, translucent app bars and a
 frosted bottom bar, in light and dark mode. No reference asset
 was copied; the code is original.
 
-## What works (v2.4.1)
+## What works (v2.5.0)
 
 - Dashboard: daily, weekly and monthly revenue, transaction count,
   profit and turnover, sales chart data from real sales, best
@@ -34,12 +34,19 @@ was copied; the code is original.
   density, plus adaptive and round icons. The Flutter default
   icon is gone. The CI template-restore step only copies
   missing files, so it never overwrites these icons.
+- App updates: on every launch the app quietly checks the
+  latest GitHub release of Rafigibran/RanPOS-New. When the
+  phone is online and a newer release carries an APK file, a
+  dialog offers it and Download starts the APK download
+  directly, never the release page. Offline, current, or a
+  release without an APK, nothing appears. A manual
+  "Periksa pembaruan" button lives in Settings.
 - First-run setup: on a fresh install the app asks for the
   business name and the owner name before the cashier opens.
   The business name is saved with the IDR and 10 percent tax
   defaults, the owner name becomes the owner staff row, and
-  the greeting uses the new name right away. Both can be
-  changed later in Settings and Staff. Upgrades with a saved
+  the greeting uses the new name right away. The business name
+  can be changed later in Settings. Upgrades with a saved
   business name or staff rows skip the setup.
 - Products: CRUD, photo, SKU and barcode, category, brand, cost,
   sale and wholesale prices, variants, units, bundle note,
@@ -83,15 +90,11 @@ was copied; the code is original.
   recipe data exists.
 - Staff and access: no login at all, the app opens straight
   to the cashier. The operator is the owner staff row when one
-  exists, otherwise a built-in owner. Staff rows need only a
-  name, a role, and an optional PIN. Owner, Manager, Cashier
-  and Stock Keeper roles, active and inactive accounts, cost
-  and finance visibility limits, Owner or Manager PIN approval
-  for price changes, large discounts, voids and returns. A PIN
-  hash is never stored in plain text. When no Owner or Manager
-  has a PIN set, approvals pass without a PIN; setting a PIN
-  in the staff screen is what turns approval protection on.
-  Activity log readable by the Owner.
+  exists, otherwise a built-in owner. There is no staff
+  management screen: with no way to set an Owner or Manager
+  PIN, approvals for price changes, large discounts, voids
+  and returns pass without a PIN and are recorded under the
+  owner. Activity log readable by the Owner.
 - Receipts: configurable business name, address, phone, email,
   receipt footer, logo file, receipt number prefix, date format
   and number format, tax, transaction number, cashier, discounts

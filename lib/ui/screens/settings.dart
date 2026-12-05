@@ -8,8 +8,10 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/l10n.dart';
 import '../../core/money.dart';
 import '../../data/backup_service.dart';
+import '../../data/update_check.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
+import '../update_dialog.dart';
 import '../widgets.dart';
 
 /// Donation page for RanPOS. Opens in the browser, never inside
@@ -56,6 +58,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   String _theme = 'light';
   String? _lastBackupText;
   bool _backupBusy = false;
+  bool _updateBusy = false;
+  String? _currentVersion;
 
   String tr(String k) => L.t(widget.lang, k);
 
@@ -164,6 +168,55 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     );
     if (!opened && mounted) {
       showPlainMessage(context, 'Tidak bisa membuka tautan donasi.');
+    }
+  }
+
+  /// Manual update check. Unlike the automatic check at startup,
+  /// this one answers plainly: newest version, a newer release,
+  /// or no connection.
+  Future<void> _checkUpdate() async {
+    if (_updateBusy) return;
+    setState(() => _updateBusy = true);
+    try {
+      final current = _currentVersion ?? await currentVersionString();
+      if (mounted) setState(() => _currentVersion = current);
+      final result = await UpdateChecker().check(current);
+      if (!mounted) return;
+      switch (result.status) {
+        case UpdateStatus.available:
+          await showUpdateDialog(
+            context,
+            release: result.release!,
+            currentVersion: current,
+            onDownload: (url) async {
+              final uri = Uri.parse(url);
+              if (await canLaunchUrl(uri)) {
+                await launchUrl(uri, mode: LaunchMode.externalApplication);
+              }
+            },
+          );
+        case UpdateStatus.upToDate:
+          showPlainMessage(context, 'Kamu memakai versi terbaru.');
+        case UpdateStatus.noApk:
+          showPlainMessage(
+            context,
+            'Pembaruan ditemukan, tapi berkas downloadnya belum tersedia. Coba lagi nanti.',
+          );
+        case UpdateStatus.unavailable:
+          showPlainMessage(
+            context,
+            'Tidak bisa memeriksa pembaruan. Periksa internet lalu coba lagi.',
+          );
+      }
+    } catch (_) {
+      if (mounted) {
+        showPlainMessage(
+          context,
+          'Tidak bisa memeriksa pembaruan. Periksa internet lalu coba lagi.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _updateBusy = false);
     }
   }
 
@@ -483,6 +536,34 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     child: OutlinedButton(
                       onPressed: _backupBusy ? null : _restoreBackup,
                       child: const Text('Pulihkan dari backup'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+            const Text(
+              'Pembaruan aplikasi',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+            ),
+            const SizedBox(height: 8),
+            RanCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _currentVersion == null
+                        ? 'Pembaruan diperiksa otomatis dari internet. Saat ada versi baru, dialog pembaruan muncul sendiri begitu aplikasi dibuka.'
+                        : 'Versi terpasang: $_currentVersion.',
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: _updateBusy ? null : _checkUpdate,
+                      child: Text(
+                        _updateBusy ? 'Memeriksa...' : 'Periksa pembaruan',
+                      ),
                     ),
                   ),
                 ],

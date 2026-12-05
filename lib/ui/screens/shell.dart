@@ -5,6 +5,7 @@ import '../../core/l10n.dart';
 import '../../data/backup_service.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
+import '../update_dialog.dart';
 import 'pos.dart';
 import 'home.dart';
 import 'more.dart';
@@ -28,6 +29,11 @@ class _ShellPageState extends ConsumerState<ShellPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // One update check per launch: the dialog only appears when
+    // the phone is online and a newer GitHub release exists.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(maybeShowUpdateDialog(context));
+    });
   }
 
   @override

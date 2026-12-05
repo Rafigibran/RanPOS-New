@@ -113,12 +113,11 @@ void main() {
       expect(main, isNot(contains('LoginPage')));
     });
 
-    test('the staff screen asks for no email and no password', () {
-      final staff = File('lib/ui/screens/staff.dart').readAsStringSync();
-      expect(staff, isNot(contains("labelText: 'Email'")));
-      expect(staff, isNot(contains('Kata sandi')));
-      expect(staff, isNot(contains('password_hash')));
-      expect(staff, contains('PIN persetujuan'));
+    test('the staff menu and screen are gone', () {
+      expect(File('lib/ui/screens/staff.dart').existsSync(), isFalse);
+      final more = File('lib/ui/screens/more.dart').readAsStringSync();
+      expect(more, isNot(contains('StaffPage')));
+      expect(more, isNot(contains('Karyawan')));
     });
   });
 }
