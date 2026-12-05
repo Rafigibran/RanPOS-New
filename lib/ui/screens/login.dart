@@ -6,16 +6,14 @@ import '../../core/permissions.dart';
 import '../../core/plain_text.dart';
 import '../../core/remembered_email.dart';
 import '../../data/auth_service.dart';
-import '../../data/auth_bridge_service.dart';
-import '../../data/firebase_auth_service.dart';
-import '../../data/firebase_config.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
 /// The app gate: owner setup on first use, then email/password or
 /// staff PIN login. Nothing inside the app is reachable without a
-/// signed-in session. All messages are plain Indonesian.
+/// signed-in session. All data lives on this phone and all
+/// messages are plain Indonesian.
 class LoginPage extends ConsumerStatefulWidget {
   final bool locked;
   const LoginPage({super.key, this.locked = false});
@@ -29,8 +27,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   bool _ownerKnown = false;
   bool _forceSignIn = false;
   bool _forceSetup = false;
-  bool _needsConfirmation = false;
-  bool _staffRowMissing = false;
   String? _loadError;
   bool _usePin = false;
   bool _busy = false;
@@ -50,15 +46,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 
   Future<void> _load() async {
-    // Whether an owner account exists can only be read after
-    // sign-in, because the staff table is only visible to a
-    // signed-in account. Without a session the check returns
-    // empty even when the account exists, so the setup screen
-    // must always offer a way into the sign-in form. A small
-    // on-device flag remembers that an owner was created or
-    // signed in before, so returning users land on sign-in
+    // A small on-device flag remembers that an owner was created
+    // or signed in before, so returning users land on sign-in
     // instead of setup after signing out. It holds no business
-    // data and never decides access by itself.
+    // data and never decides access by itself: the staff table
+    // in the local database is what decides.
     bool ownerKnown = false;
     try {
       ownerKnown =
@@ -88,8 +80,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         });
       }
     } catch (e) {
-      // No silent local sign-in: when the data cannot be reached,
-      // show one plain message with a retry instead of the login form.
       if (mounted) {
         setState(() {
           _ownerKnown = ownerKnown;
@@ -114,9 +104,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 
   /// Sign-in form when the user asked for it, the app is locked,
-  /// a session is active with staff, or an owner was seen before.
-  /// The setup form shows only on first use, or when the user
-  /// explicitly asks to create or recover the owner account.
+  /// or an owner was seen before. The setup form shows only on
+  /// first use, or when the user explicitly asks to create or
+  /// recover the owner account.
   bool get _showSignIn {
     if (widget.locked) return true;
     if (_forceSetup) return false;
@@ -148,7 +138,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     setState(() {
       _busy = true;
       _error = null;
-      _needsConfirmation = false;
     });
     try {
       final result = await AuthService().ensureOwner(
@@ -176,20 +165,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         showPlainMessage(context, 'Akun lama dipakai lagi. Kamu sudah masuk.');
       }
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _error = cleanUserMessage(e);
-          if (e is AuthFailure) {
-            _needsConfirmation = e.kind == AuthFailureKind.emailNotConfirmed;
-            // A recovery path that ends at sign-in must not trap
-            // the user on the setup form with a dead-end error.
-            if (e.kind == AuthFailureKind.alreadyRegistered) {
-              _forceSignIn = true;
-              _forceSetup = false;
-            }
-          }
-        });
-      }
+      if (mounted) setState(() => _error = cleanUserMessage(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -203,100 +179,15 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     setState(() {
       _busy = true;
       _error = null;
-      _needsConfirmation = false;
-      _staffRowMissing = false;
     });
     try {
-      final staff = await _attemptEmailSignIn();
+      final staff = await AuthService().signInWithEmail(
+        _email.text.trim(),
+        _password.text,
+      );
       await _markOwnerKnown();
       await _rememberEmail();
       _setSession(staff);
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _error = cleanUserMessage(e);
-          if (e is AuthFailure) {
-            _needsConfirmation = e.kind == AuthFailureKind.emailNotConfirmed;
-            _staffRowMissing = e.kind == AuthFailureKind.staffRowMissing;
-          }
-        });
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  /// One sign-in attempt, with one Firebase healing retry. A
-  /// password reset through Firebase changes only the Firebase
-  /// password until the sync runs, and an email Firebase already
-  /// verified still blocks Supabase until the confirmation is
-  /// copied over. In both cases the typed password is proven to
-  /// Firebase, the sync runs, and the sign-in is tried once more.
-  /// Anything else fails with the real error.
-  Future<Map<String, dynamic>> _attemptEmailSignIn() async {
-    try {
-      return await AuthService().signInWithEmail(
-        _email.text.trim(),
-        _password.text,
-      );
-    } on AuthFailure catch (e) {
-      if (e.kind != AuthFailureKind.invalidCredentials &&
-          e.kind != AuthFailureKind.emailNotConfirmed) {
-        rethrow;
-      }
-      bool healed;
-      try {
-        healed = e.kind == AuthFailureKind.invalidCredentials
-            ? await AuthService().recoverPasswordViaFirebase(
-                _email.text.trim(),
-                _password.text,
-              )
-            : await AuthService().verifyEmailViaFirebase(
-                _email.text.trim(),
-                _password.text,
-              );
-      } on AuthBridgeUnavailable catch (syncError) {
-        throw Exception(syncError.message);
-      }
-      if (!healed) rethrow;
-      return await AuthService().signInWithEmail(
-        _email.text.trim(),
-        _password.text,
-      );
-    }
-  }
-
-  Future<void> _resendConfirmation() async {
-    if (_email.text.trim().isEmpty) {
-      setState(() => _error = 'Isi email dulu.');
-      return;
-    }
-    setState(() => _busy = true);
-    try {
-      // Verification emails go through Firebase when it
-      // initialized, landing on the owner's domain page. The
-      // Supabase resend stays as the fallback when Firebase is
-      // off or the password field is empty.
-      if (FirebaseConfig.initialized && _password.text.isNotEmpty) {
-        await FirebaseAuthService().sendVerificationEmail(
-          _email.text.trim(),
-          _password.text,
-        );
-        if (mounted) {
-          showPlainMessage(
-            context,
-            'Email verifikasi dikirim ulang. Buka tautan di email, lalu tekan Masuk lagi.',
-          );
-        }
-      } else {
-        await AuthService().resendConfirmationEmail(_email.text.trim());
-        if (mounted) {
-          showPlainMessage(
-            context,
-            'Email konfirmasi dikirim ulang. Periksa kotak masuk email kamu.',
-          );
-        }
-      }
     } catch (e) {
       if (mounted) setState(() => _error = cleanUserMessage(e));
     } finally {
@@ -359,19 +250,73 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
   }
 
+  /// Offline recovery: the Owner or Manager PIN proves the
+  /// request, then the password for the typed email is replaced.
+  /// There is no reset email because nothing leaves the phone.
   Future<void> _forgotPassword() async {
     if (_email.text.trim().isEmpty) {
       setState(() => _error = 'Isi email dulu, lalu tekan Lupa kata sandi.');
       return;
     }
+    final pin = TextEditingController();
+    final fresh = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Atur ulang kata sandi'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Minta PIN pemilik atau manager untuk ${_email.text.trim()}. Kata sandi baru langsung bisa dipakai.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: pin,
+              keyboardType: TextInputType.number,
+              obscureText: true,
+              maxLength: 6,
+              decoration: const InputDecoration(
+                labelText: 'PIN pemilik atau manager',
+                counterText: '',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: fresh,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'Kata sandi baru (minimal 6 karakter)',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Simpan kata sandi baru'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
     setState(() => _busy = true);
     try {
-      await AuthService().sendPasswordReset(_email.text.trim());
+      await AuthService().resetPasswordByOwnerPin(
+        email: _email.text.trim(),
+        ownerPin: pin.text.trim(),
+        newPassword: fresh.text,
+      );
       if (mounted) {
         setState(() => _error = null);
         showPlainMessage(
           context,
-          'Tautan pemulihan dikirim ke email kamu. Buka tautan itu, isi kata sandi baru di halaman yang terbuka, lalu masuk lagi di sini.',
+          'Kata sandi baru tersimpan. Masuk dengan kata sandi baru.',
         );
       }
     } catch (e) {
@@ -440,7 +385,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Masuk untuk memakai kasir, stok, dan laporan.',
+              'Masuk untuk memakai kasir, stok, dan laporan. Semua data tersimpan di HP ini.',
               style: TextStyle(color: RanTheme.mutedOf(context)),
             ),
             const SizedBox(height: 20),
@@ -494,40 +439,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               ),
             ),
             const SizedBox(height: 12),
-            if (_needsConfirmation) ...[
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton(
-                  onPressed: _busy ? null : _resendConfirmation,
-                  child: const Text('Kirim ulang email konfirmasi'),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Sudah konfirmasi dari email? Tekan Masuk lagi.',
-                style: TextStyle(
-                  color: RanTheme.mutedOf(context),
-                  fontSize: 12,
-                ),
-              ),
-            ],
-            if (_staffRowMissing) ...[
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton(
-                  onPressed: _busy
-                      ? null
-                      : () => setState(() {
-                          _forceSetup = true;
-                          _forceSignIn = false;
-                          _error = null;
-                          _staffRowMissing = false;
-                        }),
-                  child: const Text('Pulihkan akun pemilik'),
-                ),
-              ),
-              const SizedBox(height: 8),
-            ],
             TextButton(
               onPressed: _busy
                   ? null
@@ -539,7 +450,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               child: const Text('Buat atau pulihkan akun pemilik'),
             ),
             Text(
-              'Akun terkunci selama 5 menit setelah 5 kali gagal. Bila lupa PIN, hubungi pemilik usaha.',
+              'Akun terkunci selama 5 menit setelah 5 kali gagal. Bila lupa kata sandi, tekan Lupa kata sandi dan minta PIN pemilik.',
               style: TextStyle(color: RanTheme.mutedOf(context), fontSize: 12),
             ),
           ],
@@ -618,7 +529,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Akun ini yang mengatur karyawan, paket, dan pengaturan. Isi sekali, lalu pakai untuk masuk.',
+              'Akun ini yang mengatur karyawan dan pengaturan. Isi sekali, lalu pakai untuk masuk. Data hanya tersimpan di HP ini.',
               style: TextStyle(color: RanTheme.mutedOf(context)),
             ),
             const SizedBox(height: 20),
@@ -672,24 +583,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               ),
             ),
             const SizedBox(height: 12),
-            if (_needsConfirmation) ...[
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton(
-                  onPressed: _busy ? null : _resendConfirmation,
-                  child: const Text('Kirim ulang email konfirmasi'),
-                ),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton(
-                  onPressed: _busy ? null : _setupOwner,
-                  child: const Text('Saya sudah konfirmasi, lanjutkan'),
-                ),
-              ),
-              const SizedBox(height: 8),
-            ],
             Center(
               child: TextButton(
                 onPressed: _busy
@@ -698,7 +591,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         _forceSignIn = true;
                         _forceSetup = false;
                         _error = null;
-                        _needsConfirmation = false;
                       }),
                 child: const Text('Sudah punya akun? Masuk'),
               ),

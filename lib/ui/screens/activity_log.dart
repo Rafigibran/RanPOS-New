@@ -79,7 +79,7 @@ class _ActivityLogPageState extends ConsumerState<ActivityLogPage> {
                                   Icon(
                                     ok ? Icons.check_circle : Icons.cancel,
                                     color: ok
-                                        ? RanTheme.green
+                                        ? RanTheme.successOf(context)
                                         : RanTheme.dangerOf(context),
                                   ),
                                   const SizedBox(width: 12),

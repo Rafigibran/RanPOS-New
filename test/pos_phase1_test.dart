@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ranpos/core/cart.dart';
 import 'package:ranpos/core/permissions.dart';
-import 'package:ranpos/core/plans.dart';
 import 'package:ranpos/core/receipt.dart';
 
 void main() {
@@ -80,35 +79,6 @@ void main() {
       ];
       final t = calcSaleTotals(lines: withCost, taxPercent: 0);
       expect(t.cogs, 14000);
-    });
-  });
-
-  group('plan limits', () {
-    test('FREE allows 49 products, blocks the 51st addition check', () {
-      final free = planLimits[PlanId.free]!;
-      expect(canAddProduct(free, 49), true);
-      expect(canAddProduct(free, 50), false);
-      expect(
-        () => checkAddProduct(free, 50),
-        throwsA(isA<PlanLimitException>()),
-      );
-    });
-    test('FREE allows 99 sales, blocks at 100', () {
-      final free = planLimits[PlanId.free]!;
-      expect(canCreateSale(free, 99), true);
-      expect(canCreateSale(free, 100), false);
-      expect(
-        () => checkCreateSale(free, 100),
-        throwsA(isA<PlanLimitException>()),
-      );
-    });
-    test('STARTER and BUSINESS have no monthly sale cap', () {
-      expect(canCreateSale(planLimits[PlanId.starter]!, 100000), true);
-      expect(canCreateSale(planLimits[PlanId.business]!, 100000), true);
-    });
-    test('outlet limits follow plan', () {
-      expect(canAddOutlet(planLimits[PlanId.free]!, 1), false);
-      expect(canAddOutlet(planLimits[PlanId.business]!, 2), true);
     });
   });
 

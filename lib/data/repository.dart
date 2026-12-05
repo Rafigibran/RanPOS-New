@@ -1,9 +1,9 @@
 import '../core/money.dart';
 import 'store.dart';
 
-/// Repository over Supabase only. UI never touches the store directly.
-/// There is no local database and no multi table transaction from the
-/// client: writes are sequential, stock is validated before anything
+/// Repository over the local database only. UI never touches the
+/// store directly. There is no server and no multi table
+/// transaction: writes are sequential, stock is validated before anything
 /// is written, and a failure part way through leaves the rows already
 /// written in place. Callers report the failure instead of pretending
 /// the whole operation succeeded. Money is always an integer in the
@@ -103,7 +103,6 @@ class Repository {
       'held_sales',
       'price_history',
       'stock_counts',
-      'subscriptions',
       'activity_log',
       'login_attempts',
       'customer_payments',

@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/l10n.dart';
-import '../../core/plans.dart';
-import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'activity_log.dart';
@@ -23,7 +21,6 @@ import 'shifts.dart';
 import 'staff.dart';
 import 'stock.dart';
 import 'stock_tools.dart';
-import 'subscription.dart';
 import 'tx_reports.dart';
 import 'returns.dart';
 
@@ -31,30 +28,6 @@ class MorePage extends ConsumerWidget {
   final String lang;
   const MorePage({super.key, required this.lang});
   String tr(String k) => L.t(lang, k);
-
-  Future<void> _openGated(
-    BuildContext context,
-    WidgetRef ref,
-    String feature,
-    PlanId required,
-    Widget page,
-  ) async {
-    final plan = await ref.read(posProvider).currentPlan();
-    if (!planLimits[plan]!.atLeast(required)) {
-      if (!context.mounted) return;
-      await showPlanGateSheet(
-        context,
-        feature: feature,
-        requiredPlan: required,
-        onViewPlans: () => Navigator.of(
-          context,
-        ).push(MaterialPageRoute(builder: (_) => const SubscriptionPage())),
-      );
-      return;
-    }
-    if (!context.mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -89,11 +62,6 @@ class MorePage extends ConsumerWidget {
       (Icons.history, 'Riwayat Aktivitas', () => const ActivityLogPage()),
       (Icons.print, 'Printer Bluetooth', () => const PrinterSettingsPage()),
       (
-        Icons.card_membership,
-        'Paket dan Langganan',
-        () => const SubscriptionPage(),
-      ),
-      (
         Icons.table_restaurant,
         'Order Meja (Dine-in)',
         () => CreateOrderPage(lang: lang),
@@ -108,13 +76,9 @@ class MorePage extends ConsumerWidget {
       itemBuilder: (context, i) {
         if (i == tiles.length) {
           return RanCard(
-            onTap: () => _openGated(
+            onTap: () => Navigator.of(
               context,
-              ref,
-              'Dashboard gabungan semua outlet dan analitik lanjutan',
-              PlanId.business,
-              ReportsPage(lang: lang),
-            ),
+            ).push(MaterialPageRoute(builder: (_) => ReportsPage(lang: lang))),
             child: Row(
               children: [
                 Container(
@@ -132,7 +96,7 @@ class MorePage extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Dashboard gabungan (BUSINESS)',
+                        'Dashboard gabungan',
                         style: TextStyle(fontWeight: FontWeight.w700),
                       ),
                       Text(

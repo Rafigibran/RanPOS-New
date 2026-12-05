@@ -554,7 +554,7 @@ class _TablesPageState extends ConsumerState<TablesPage> {
                   children: [
                     _legend(RanTheme.blue, tr('available')),
                     _legend(RanTheme.accent, tr('occupied')),
-                    _legend(RanTheme.amber, tr('reserved')),
+                    _legend(RanTheme.warningOf(context), tr('reserved')),
                   ],
                 ),
               ),

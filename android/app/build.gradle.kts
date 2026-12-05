@@ -4,12 +4,6 @@ import java.util.Properties
 plugins {
     id("com.android.application")
     id("kotlin-android")
-    // Reads android/app/google-services.json (the Firebase project
-    // for this package) into the native Firebase config. The Dart
-    // options passed at initializeApp still win when build
-    // defines are present; this plugin is the fallback when they
-    // are not, so the APK works from the committed file alone.
-    id("com.google.gms.google-services")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }

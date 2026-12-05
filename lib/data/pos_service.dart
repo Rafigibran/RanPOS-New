@@ -1,12 +1,12 @@
 import '../core/auth_logic.dart';
 import '../core/cart.dart';
 import '../core/permissions.dart';
-import '../core/plans.dart';
 import 'store.dart';
 
-/// Data service over Supabase only: suppliers, purchases, shifts,
-/// returns, promos, held sales, staff, stock counts, plan
-/// enforcement and sales. All money stays integer minor units.
+/// Data service over the local database: suppliers, purchases,
+/// shifts, returns, promos, held sales, staff, stock counts and
+/// sales. Every feature is open: there are no plans and no
+/// limits. All money stays integer minor units.
 /// Writes are sequential and validated before anything is
 /// written. A failure part way through a multi-row write is
 /// reported as a failure, and rows already written stay written.
@@ -83,15 +83,6 @@ class PosService {
     });
   }
 
-  Future<PlanId> currentPlan() async =>
-      planFromName(await getSetting('subscription_plan'));
-
-  Future<PlanLimits> currentPlanLimits() async =>
-      planLimits[await currentPlan()]!;
-
-  Future<void> setPlan(PlanId plan) async =>
-      setSetting('subscription_plan', plan.name);
-
   Future<int> activeProductCount() async {
     final products = await _store.list('products');
     var count = 0;
@@ -116,24 +107,11 @@ class PosService {
     return count;
   }
 
-  Future<void> checkProductLimit() async {
-    final plan = await currentPlanLimits();
-    checkAddProduct(plan, await activeProductCount());
-  }
-
   // ---- outlets ----
   Future<List<Map<String, dynamic>>> outlets() async =>
       _store.list('outlets', orderBy: 'name');
 
   Future<void> upsertOutlet(Map<String, dynamic> row) async {
-    final plan = await currentPlanLimits();
-    final existing = await outlets();
-    final isNew = !existing.any((o) => o['id'] == row['id']);
-    if (isNew && !canAddOutlet(plan, existing.length)) {
-      throw PlanLimitException(
-        'Paket ${plan.name} maksimal ${plan.maxOutlets} outlet. Upgrade ke BUSINESS untuk multi outlet.',
-      );
-    }
     await _saveRow('outlets', row);
   }
 
@@ -509,14 +487,6 @@ class PosService {
       _store.list('staff_users', orderBy: 'name');
 
   Future<void> upsertStaff(Map<String, dynamic> row) async {
-    final plan = await currentPlanLimits();
-    final existing = await staff();
-    final isNew = !existing.any((s) => s['id'] == row['id']);
-    if (isNew && !canAddAccount(plan, existing.length)) {
-      throw PlanLimitException(
-        'Paket ${plan.name} maksimal ${plan.maxAccounts} akun. Upgrade paket untuk menambah karyawan.',
-      );
-    }
     await _saveRow('staff_users', row);
   }
 
@@ -569,12 +539,6 @@ class PosService {
     required String fromOutlet,
     required String toOutlet,
   }) async {
-    final plan = await currentPlanLimits();
-    if (!plan.multiOutlet) {
-      throw PlanLimitException(
-        'Transfer stok antar outlet hanya tersedia di paket BUSINESS.',
-      );
-    }
     final product = await _store.byId('products', itemId);
     if (product == null) return;
     final stock = intVal(product['stock_quantity']);
@@ -648,8 +612,6 @@ class PosService {
     String? voucherId,
     int voucherAmount = 0,
   }) async {
-    final plan = await currentPlanLimits();
-    checkCreateSale(plan, await salesThisMonth());
     final allowNegativeRaw = await getSetting('allow_negative_stock');
     final allowNegative = allowNegativeRaw == '1' || allowNegativeRaw == 'true';
     final cartLines = lines
@@ -1248,61 +1210,6 @@ class PosService {
       'menu_item_id': itemId,
       'price_minor': priceMinor,
     });
-  }
-
-  // ---- subscription usage, pending and activation ----
-  Future<Map<String, dynamic>> subscriptionUsage() async {
-    final plan = await currentPlanLimits();
-    final subs = await _store.list(
-      'subscriptions',
-      orderBy: 'updated_at',
-      descending: true,
-      limit: 1,
-    );
-    return {
-      'plan': await currentPlan(),
-      'limits': plan,
-      'products': await activeProductCount(),
-      'salesThisMonth': await salesThisMonth(),
-      'accounts': (await staff()).length,
-      'outlets': (await outlets()).length,
-      'subscription': subs.isEmpty ? null : subs.first,
-    };
-  }
-
-  Future<void> recordPendingSubscription(PlanId plan, String? ref) async {
-    await _store.insert('subscriptions', {
-      'id': newId(),
-      'plan': plan.name,
-      'status': 'pending',
-      'started_at': null,
-      'expires_at': null,
-      'external_ref': ref,
-      'updated_at': nowIso(),
-    });
-  }
-
-  Future<void> activatePlan(PlanId plan, String actorName) async {
-    final existing = await _store.list('subscriptions');
-    for (final sub in existing) {
-      await _store.delete('subscriptions', sub['id'] as String);
-    }
-    await _store.insert('subscriptions', {
-      'id': newId(),
-      'plan': plan.name,
-      'status': 'active',
-      'started_at': nowIso(),
-      'expires_at': null,
-      'external_ref': 'owner-activated',
-      'updated_at': nowIso(),
-    });
-    await setSetting('subscription_plan', plan.name);
-    await logActivity(
-      actorName,
-      'Owner',
-      'Aktifkan paket',
-      'Paket ${plan.name} diaktifkan oleh pemilik setelah pembayaran dikonfirmasi.',
-    );
   }
 
   // ---- promo period, buy-one-get-one and usage ----

@@ -291,7 +291,7 @@ class _ShiftsPageState extends ConsumerState<ShiftsPage> {
                             'Selisih: ${formatMoney(s['difference_minor'] as int, code, symbol)}',
                             style: TextStyle(
                               color: (s['difference_minor'] as int) == 0
-                                  ? RanTheme.green
+                                  ? RanTheme.successOf(context)
                                   : RanTheme.dangerOf(context),
                               fontWeight: FontWeight.w700,
                             ),

@@ -7,7 +7,6 @@ import '../../core/l10n.dart';
 import '../../core/money.dart';
 import '../../core/permissions.dart';
 import '../../core/plain_text.dart';
-import '../../core/plans.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -521,16 +520,6 @@ class _PosPageState extends ConsumerState<PosPage> {
           ],
         ),
       );
-    } on PlanLimitException catch (e) {
-      if (mounted) {
-        showPlainMessage(context, e);
-        await showPlanGateSheet(
-          context,
-          feature: 'Transaksi bulan ini',
-          requiredPlan: PlanId.starter,
-          onViewPlans: () => Navigator.of(context).pushNamed('/subscription'),
-        );
-      }
     } catch (e) {
       if (mounted) showPlainMessage(context, e);
     }

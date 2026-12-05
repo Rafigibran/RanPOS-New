@@ -59,14 +59,6 @@ String _clean(String raw) {
   }
   if (lower.contains('database') ||
       lower.contains('sqflite') ||
-      lower.contains('supabase') ||
-      lower.contains('github') ||
-      lower.contains('edge function') ||
-      lower.contains('secret') ||
-      lower.contains('dart-define') ||
-      lower.contains('idempotency') ||
-      lower.contains('rls') ||
-      lower.contains('status code') ||
       lower.contains('platformexception') ||
       lower.contains('missingpluginexception')) {
     return 'Terjadi kesalahan. Coba lagi nanti. Bila masih gagal, hubungi pemilik usaha.';
@@ -80,25 +72,7 @@ String _clean(String raw) {
 /// Words that must never appear in user-visible strings in lib/ui
 /// or in messages thrown to the UI from lib/data. Code comments,
 /// identifiers and owner documents are allowed to use them.
-const List<String> bannedUiWords = [
-  'Edge Function',
-  'edge function',
-  'Supabase',
-  'GitHub Secrets',
-  'GitHub',
-  'dart-define',
-  'idempotency',
-  'sync_status',
-  'SakuRupiah',
-  'SekaliPay',
-  'RLS',
-  'Exception:',
-  'PlatformException',
-  'sqflite',
-  'Fase 1',
-  'stub',
-  'TODO',
-];
+const List<String> bannedUiWords = ['Exception:', 'PlatformException', 'TODO'];
 
 /// Short date text from a saved format setting. Supported formats:
 /// dd/mm/yyyy, mm/dd/yyyy and yyyy-mm-dd. Anything else falls back

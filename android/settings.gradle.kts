@@ -20,11 +20,9 @@ pluginManagement {
 plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
     id("com.android.application") version "8.11.1" apply false
-    id("com.google.gms.google-services") version "4.4.4" apply false
-    // Kotlin 2.4.21: Firebase Android BoM 35 libraries (pulled in by
-    // firebase_auth 7.x) are compiled with Kotlin 2.4 metadata, which
-    // the 2.2.20 plugin cannot read ("was compiled with an
-    // incompatible version of Kotlin").
+    // Kotlin 2.4.21: the newest 2.4 release, and the CI
+    // toolchain is green with it, including the compilerOptions
+    // DSL in the app module.
     id("org.jetbrains.kotlin.android") version "2.4.21" apply false
 }
 

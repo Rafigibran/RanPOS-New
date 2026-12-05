@@ -1,10 +1,9 @@
 import 'store.dart';
 
-/// In-memory [DataStore] for tests. It mimics the Supabase store:
-/// boolean columns are returned as 0/1, inserts get the test owner,
-/// and reads return copies so tests cannot mutate stored rows.
-/// It never fails for network reasons; offline failure is tested
-/// with a throwing fake in the test files themselves.
+/// In-memory [DataStore] for tests. It mimics the local SQLite
+/// store: boolean columns are returned as 0/1, inserts get the
+/// local owner, and reads return copies so tests cannot mutate
+/// stored rows.
 class MemoryStore implements DataStore {
   final Map<String, List<Map<String, dynamic>>> _tables = {};
   static const String testOwnerId = 'test-owner';
@@ -144,6 +143,28 @@ class MemoryStore implements DataStore {
   @override
   Future<int> count(String table, {Map<String, Object?>? eq}) async {
     return _table(table).where((r) => _matches(r, eq ?? {})).length;
+  }
+
+  @override
+  Future<Map<String, List<Map<String, dynamic>>>> dumpTables(
+    List<String> tables,
+  ) async {
+    final out = <String, List<Map<String, dynamic>>>{};
+    for (final table in tables) {
+      out[table] = await list(table);
+    }
+    return out;
+  }
+
+  @override
+  Future<void> restoreTables(
+    Map<String, List<Map<String, dynamic>>> data,
+  ) async {
+    for (final entry in data.entries) {
+      _tables[entry.key] = entry.value
+          .map((r) => Map<String, dynamic>.from(denormalizeRow(r)))
+          .toList();
+    }
   }
 
   /// Test helper: replace the whole contents of one table.

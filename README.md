@@ -1,21 +1,20 @@
 # RanPOS
 
-Point of sale, built with Flutter for Android. All business data
-is stored directly in the owner's Supabase database. There is no
-local database for business data and no offline mode.
-Android application ID: `com.rafdevplay.ranpos`. Version
-`1.3.2+6` (round five): three unneeded strings removed, dark mode
-fixed so cards and text stay readable, and release signing uses
-one fixed owner keystore through CI Secrets so updates install
-over older builds.
+Point of sale, built with Flutter for Android. Version `2.0.0+20`:
+fully offline, no plans, no ads, no server. All business data is
+stored in a local SQLite database on the phone, every feature is
+open, and the design is modern iOS-style frosted glass. An
+automatic backup runs at most once every 24 hours into the RanPOS
+folder on the phone.
 
-Design follows the new 4-screen reference: blue header, soft blue
-background, white cards, blue primary buttons, 2-column product
-grid, period filters, transaction report, finance report (P&L),
-and product management with total inventory value. Rebuilt with
-original code. No reference asset was copied.
+Android application ID: `com.rafdevplay.ranpos`.
 
-## What works (v1.2.0)
+Design: soft gradient backdrop, translucent glass cards with a
+bright rim, large rounded corners, translucent app bars and a
+frosted bottom bar, in light and dark mode. No reference asset
+was copied; the code is original.
+
+## What works (v2.0.0)
 
 - Dashboard: daily, weekly and monthly revenue, transaction count,
   profit and turnover, sales chart data from real sales, best
@@ -34,10 +33,11 @@ original code. No reference asset was copied.
 - Products: CRUD, photo, SKU and barcode, category, brand, cost,
   sale and wholesale prices, variants, units, bundle note,
   active and inactive, duplicate, CSV export, price history.
+  No product limit.
 - Stock: automatic decrease on sale, manual add and subtract,
   adjustment, stock opname with variance, transfer between
-  outlets (BUSINESS only), movement history, minimum stock
-  warnings, inventory value report.
+  outlets, movement history, minimum stock warnings, inventory
+  value report.
 - Purchases and suppliers: supplier CRUD, purchase orders,
   goods receipt that updates stock and cost, direct purchase
   recording, supplier debt and payment, supplier returns,
@@ -59,7 +59,7 @@ original code. No reference asset was copied.
   customers, debt, expenses from cash movements, CSV export,
   Excel export for transactions, PDF export for finance
   reports and receipts, combined dashboard and combined
-  reports for BUSINESS only.
+  reports for all outlets.
 - Customers: CRUD, history, total purchases, groups, debt and
   credit limit, loyalty points, points exchanged for vouchers
   that really reduce the sale total, debt payment with history.
@@ -70,104 +70,73 @@ original code. No reference asset was copied.
   tickets, simple recipes that reduce ingredient stock when
   recipe data exists.
 - Staff and access: app login gate, first-owner setup, email
-  and password sign-in through Supabase Auth, staff PIN sign-in
-  after an email session exists, staff accounts, PIN hashes,
-  lockout and login history stored in Supabase tables (never
-  in a local database), Owner, Manager, Cashier and Stock
-  Keeper roles, active and inactive accounts, PIN and password
-  change, temporary lock after 5 failed attempts with remaining
-  time shown, automatic app lock after idle, sign out and switch
-  user, cost and finance visibility limits, Owner or Manager
-  PIN approval for price changes, large discounts, voids and
-  returns, activity log and login history readable by the Owner,
-  account limits enforced per plan. If the database cannot be
-  reached, login shows a plain message and does not sign in
-  with local data.
+  and password sign-in against the local database, staff PIN
+  sign-in, staff accounts, PIN and password hashes, lockout
+  and login history stored locally (never in plain text),
+  Owner, Manager, Cashier and Stock Keeper roles, active and
+  inactive accounts, PIN and password change, temporary lock
+  after 5 failed attempts with remaining time shown, automatic
+  app lock after idle, sign out and switch user, cost and
+  finance visibility limits, Owner or Manager PIN approval
+  for price changes, large discounts, voids and returns,
+  activity log and login history readable by the Owner. A
+  forgotten password is reset with an Owner or Manager PIN
+  from the login screen; there is no reset email.
 - Receipts: configurable business name, address, phone, tax,
   transaction number, cashier, discounts and payment methods,
   reprint, WhatsApp, email and PDF. Bluetooth thermal printing
   uses a real Bluetooth service (paired printers, saved
   default printer, 58mm and 80mm paper, live connection
-  status) for STARTER and above; it has not been verified on
-  a real printer, so it is never claimed as printed.
-- Data storage, Supabase only: every create, change, delete
-  and read for products, stock, customers, suppliers,
-  purchases, sales, returns, shifts, promos, vouchers, staff,
-  outlets, tables, kitchen orders, subscriptions and activity
-  history goes straight to Supabase tables through the
-  Supabase client. There is no local database for business
-  data, no sync queue, no sync screen, and no form in the app
-  for entering backend details. The connection comes only
-  from the build, through `--dart-define` values from GitHub
-  Secrets. When the build has no configuration, the app shows
-  one plain setup screen with no input fields and saves
-  nothing. When there is no internet, writes fail with a plain
-  message and data is not saved locally. SharedPreferences is
-  used only for display preferences (theme, language, lock
-  time), never for business data or credentials. PDF, Excel
-  and CSV exports for sharing are kept; they are reports, not
-  database storage.
-- Security: no local JSON backup and restore, no server
-  backup form, data export, credential hashes (never plain
-  text), owner setup on first launch. The complete schema in
-  `supabase/migrations/202612040001_ranpos_phase1.sql` covers
-  every table the app uses, including round-two tables, every
-  business table has `owner_id`, and Row Level Security is
-  enabled on all tables. RLS is not claimed as verified live;
-  the owner must run the SQL and test with two accounts.
+  status); it has not been verified on a real printer, so it
+  is never claimed as printed.
+- Data storage, local only: every create, change, delete
+  and read goes to the SQLite database in
+  `lib/data/schema.dart` through `lib/data/sqlite_store.dart`.
+  There is no server, no sync queue, and no form in the app
+  for backend details. The app works with no internet at all.
+  SharedPreferences is used only for display preferences
+  (theme, language, lock time, last backup time) and the
+  remembered login email, never for business data or
+  credentials. PDF, Excel and CSV exports for sharing are
+  kept; they are reports, not database storage.
+- Backup: at most once every 24 hours (checked at startup and
+  when the app returns to the foreground) the whole database
+  is written as one JSON file into the RanPOS folder on the
+  phone. Automatic backups are pruned to the newest 7; manual
+  backups from Settings are never pruned. Settings also has
+  restore from a backup file, which replaces all data after
+  one confirmation. The backup file holds every table, so a
+  restore rebuilds the database exactly.
+- Donation: Settings has a Saweria donation link
+  (https://saweria.co/rafdev) that opens in the browser.
 - Settings: business profile, currency, tax, service charge,
   date and number formats from the device and currency,
   transaction numbering, payment methods, notifications,
   language, light and dark mode, access settings, negative
-  stock policy, price rounding.
+  stock policy, price rounding, backup, donation.
 - Languages: Indonesian, English, Japanese, Simplified
   Chinese, Spanish, Arabic (RTL). Device locale on first
   launch, manual choice in Settings. New screens use
   Indonesian labels with id and en keys in `l10n.dart`;
   other languages fall back to English.
 
-## Subscription plans, no ads
+## No plans, no ads, no server
 
-There are no ads in this app on any plan.
-
-- FREE Rp0 per month: 1 outlet, 1 account, max 50 products,
-  max 100 transactions per month, basic cashier and stock,
-  basic reports, 7-day history in the original spec is
-  replaced by the confirmed limits above.
-- STARTER Rp49.000 per month: 1 outlet, max 2 accounts,
-  max 1.000 products, unlimited transactions under fair use,
-  full product and stock management, full history, sales
-  reports, Bluetooth printing setting.
-- BUSINESS Rp199.000 per month: max 3 outlets, max 15
-  accounts, max 15.000 products, all Pro features, multi
-  outlet dashboard, stock transfer, combined reports, per
-  outlet pricing settings, staff across outlets, advanced
-  analytics, priority support.
-
-Plan limits are enforced in the data service and visible on
-the Plans screen as usage counters (products, transactions
-this month, accounts, outlets). When FREE reaches 50 products
-or 100 sales in a month, the app refuses the action with a
-clear upgrade message. Paid features show an honest upgrade
-sheet instead of pretending to work. The upgrade flow is
-manual: pick a plan, scan the business QRIS code in a payment
-app, type the amount paid, and upload a proof photo. The owner
-verifies the payment in the web admin panel (folder `admin/`,
-runs on localhost) and the plan activates only after approval.
-The owner can also activate a pending plan with the Owner PIN
-from the pending card. No fake success is ever shown, and no
-payment gateway is used. See `admin/README.md`.
+There are no subscription plans and no ads in this app. Every
+feature is open for every user, including Bluetooth printing,
+multi-outlet stock transfer, combined reports, and unlimited
+products, outlets, accounts, and transactions. There is no
+payment flow, no admin panel, and no account on any server:
+the Supabase and Firebase integrations and the web admin
+panel were removed in v2.0.0.
 
 ## Deferred, honestly not included
 
 - Customer display, dashboard widget, marketplace and
   accounting integrations, stock prediction.
 - Bluetooth thermal printing on a real printer.
-- Live verification of manual payments on a real project, and
-  the admin panel running on the owner's own machine.
-- Live write and read against a real project, on-device
-  barcode scan, and on-device visual check. These need the
-  owner steps in `docs/SETUP_OWNER.md`.
+- On-device barcode scan and on-device visual check of the
+  new glass design. These need the owner on a real phone.
 
 ## Money and data rules
 
@@ -180,6 +149,9 @@ payment gateway is used. See `admin/README.md`.
   each time.
 - The app starts completely empty: no demo menu, floors, tables
   or orders are ever created.
+- Data from the old server version (v1.x) does not move to
+  this version automatically: the local database starts empty.
+  Export what is needed from the old version before switching.
 
 ## Run and test
 
@@ -193,21 +165,8 @@ flutter build apk --release
 ```
 
 Local Android builds need an Android SDK and a working Gradle
-download. In this VM the Gradle wrapper download fails on SSL,
-so the APK is built by GitHub Actions. See below.
-
-## Supabase setup, required
-
-Follow `docs/SETUP_OWNER.md`. In short: run
-`supabase/migrations/202612040001_ranpos_phase1.sql` in the
-owner project SQL Editor, set GitHub Secrets `SUPABASE_URL`
-and `SUPABASE_ANON_KEY`, and create the workflow through the
-web UI. There is no form in the app for backend details and
-no local offline mode: without the Secrets the build shows
-the setup screen, and without internet every write fails
-with a plain message. Never put a secret key, service-role
-key, or payment key in source code or in a file bundled with
-the app. Build-time values come only from `--dart-define`.
+download. In this VM the Gradle daemon fails, so the APK is
+built by GitHub Actions. See below.
 
 ## Build with GitHub Actions
 
@@ -219,13 +178,16 @@ cannot push binary template assets. So:
 2. In the GitHub web UI, create `.github/workflows/flutter-ci.yml`
    and paste the exact contents of `docs/workflows/flutter-ci.yml`.
    If the workflow already exists from an earlier round, replace
-   its contents with the current copy: the signing step is new.
+   its contents with the current copy: the build no longer needs
+   any Secrets except the signing key.
 3. Push or re-run the workflow. Download `ranpos-apk` from the
    run's Artifacts section.
 
 The workflow regenerates missing template binary assets
 (gradle-wrapper.jar, launcher icons, web icons) from the installed
 Flutter template before building, so only missing files are copied.
+The build needs no backend Secrets: the only Secrets are the
+four `ANDROID_*` signing Secrets.
 
 ## Release signing and updates
 

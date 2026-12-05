@@ -1,10 +1,20 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/l10n.dart';
 import '../../core/money.dart';
+import '../../data/backup_service.dart';
 import '../../state/app_state.dart';
+import '../theme.dart';
 import '../widgets.dart';
+
+/// Donation page for RanPOS. Opens in the browser, never inside
+/// the app, so the donation itself happens on Saweria's own page.
+const String donationUrl = 'https://saweria.co/rafdev';
 
 const _paymentMethodOptions = [
   ('cash', 'Tunai'),
@@ -45,6 +55,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _allowNegative = false;
   bool _rounding = false;
   String _theme = 'light';
+  String? _lastBackupText;
+  bool _backupBusy = false;
 
   String tr(String k) => L.t(widget.lang, k);
 
@@ -85,6 +97,76 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       _theme = prefs.getString('ranpos_theme_mode') ?? 'light';
       _loaded = true;
     });
+    _refreshLastBackupText();
+  }
+
+  Future<void> _refreshLastBackupText() async {
+    final at = await BackupService().lastBackupAt();
+    if (!mounted) return;
+    setState(() {
+      _lastBackupText = at == null
+          ? null
+          : '${at.day}/${at.month}/${at.year} '
+                '${at.hour.toString().padLeft(2, '0')}:'
+                '${at.minute.toString().padLeft(2, '0')}';
+    });
+  }
+
+  Future<void> _backupNow() async {
+    setState(() => _backupBusy = true);
+    try {
+      final file = await BackupService().runBackup(manual: true);
+      await _refreshLastBackupText();
+      if (mounted) {
+        showPlainMessage(
+          context,
+          'Backup tersimpan di folder RanPOS: ${file.uri.pathSegments.last}.',
+        );
+      }
+    } catch (e) {
+      if (mounted) showPlainMessage(context, e);
+    } finally {
+      if (mounted) setState(() => _backupBusy = false);
+    }
+  }
+
+  Future<void> _restoreBackup() async {
+    final picked = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['json'],
+    );
+    if (picked == null || picked.files.single.path == null) return;
+    if (!mounted) return;
+    final ok = await confirmAction(
+      context,
+      title: 'Pulihkan backup?',
+      message:
+          'Semua data saat ini akan diganti dengan isi berkas backup yang dipilih. Lanjutkan?',
+      confirmLabel: 'Pulihkan',
+    );
+    if (!ok || !mounted) return;
+    try {
+      await BackupService().restoreFromFile(File(picked.files.single.path!));
+      ref.read(refreshProvider.notifier).state++;
+      if (mounted) {
+        showPlainMessage(
+          context,
+          'Backup dipulihkan. Data sekarang sesuai berkas backup.',
+        );
+      }
+    } catch (e) {
+      if (mounted) showPlainMessage(context, e);
+    }
+  }
+
+  Future<void> _openDonation() async {
+    final opened = await launchUrl(
+      Uri.parse(donationUrl),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!opened && mounted) {
+      showPlainMessage(context, 'Tidak bisa membuka tautan donasi.');
+    }
   }
 
   Future<void> _save() async {
@@ -375,6 +457,71 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   }
                 },
                 child: const Text('Hapus semua data'),
+              ),
+            ),
+            const SizedBox(height: 24),
+            const Text(
+              'Backup otomatis',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+            ),
+            const SizedBox(height: 8),
+            RanCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Setiap 24 jam aplikasi otomatis menyimpan salinan semua data ke folder RanPOS di HP ini. Backup lama otomatis dihapus setelah 7 backup, backup manual tidak pernah dihapus.',
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _lastBackupText == null
+                        ? 'Belum ada backup.'
+                        : 'Backup terakhir: $_lastBackupText.',
+                    style: TextStyle(color: RanTheme.mutedOf(context)),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: _backupBusy ? null : _backupNow,
+                      child: Text(
+                        _backupBusy ? 'Menyimpan...' : 'Backup sekarang',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton(
+                      onPressed: _backupBusy ? null : _restoreBackup,
+                      child: const Text('Pulihkan dari backup'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+            const Text(
+              'Dukung RanPOS',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+            ),
+            const SizedBox(height: 8),
+            RanCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'RanPOS gratis, tanpa paket dan tanpa iklan. Bila aplikasi ini membantu usahamu, kamu bisa berdonasi lewat Saweria.',
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: _openDonation,
+                      child: const Text('Donasi lewat Saweria'),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

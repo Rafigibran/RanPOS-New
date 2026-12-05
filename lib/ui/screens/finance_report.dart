@@ -184,10 +184,10 @@ class _FinanceReportPageState extends ConsumerState<FinanceReportPage> {
                           ),
                           Text(
                             formatMoney(s['net'] as int, code, symbol),
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontWeight: FontWeight.w800,
                               fontSize: 18,
-                              color: RanTheme.green,
+                              color: RanTheme.successOf(context),
                             ),
                           ),
                         ],
@@ -248,7 +248,7 @@ class _FinanceReportPageState extends ConsumerState<FinanceReportPage> {
                         'Selisih: ${diff >= 0 ? '+' : ''}${formatMoney(diff, code, symbol)}',
                         style: TextStyle(
                           color: diff >= 0
-                              ? RanTheme.green
+                              ? RanTheme.successOf(context)
                               : RanTheme.dangerOf(context),
                           fontWeight: FontWeight.w700,
                         ),

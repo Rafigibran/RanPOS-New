@@ -1,23 +1,19 @@
-import 'package:supabase_flutter/supabase_flutter.dart';
-
 import '../core/auth_logic.dart';
-import '../core/env_config.dart';
 import '../core/permissions.dart';
-import 'auth_bridge_service.dart';
-import 'firebase_auth_service.dart';
-import 'firebase_config.dart';
 import 'store.dart';
-import 'supabase_config.dart';
 
-/// Login over Supabase only. Email login goes through Supabase
-/// Auth first, then the staff row for that email is checked.
-/// Staff PIN works only after an email session exists. No
-/// password or PIN is ever stored as plain text. Failed attempts
-/// lock the account for five minutes after five failures.
+/// Login against the local staff table only. Email login checks
+/// the password hash stored for that email, staff PIN checks the
+/// PIN hash stored for that staff row. No password or PIN is
+/// ever stored as plain text. Failed attempts lock the account
+/// for five minutes after five failures. There is no server
+/// account, no email confirmation, and no password reset email:
+/// a forgotten password is reset with an Owner or Manager PIN
+/// through [resetPasswordByOwnerPin].
+///
 /// What [AuthService.ensureOwner] produced. [recovered] is true
-/// when the email was already registered and the existing account
-/// was used again, either because its staff row already existed
-/// or because a missing staff row was created for it.
+/// when the email already had a staff row and the typed password
+/// matched it, so the existing account was used again.
 class EnsureOwnerResult {
   final Map<String, dynamic> staff;
   final bool recovered;
@@ -96,19 +92,12 @@ class AuthService {
     });
   }
 
-  /// Creates the owner account, or recovers it when the email is
-  /// already registered. The staff table can only be read by a
-  /// signed-in account, so an existing owner is invisible before
-  /// sign-in: the old code read an empty table, showed the setup
-  /// screen, and then failed sign-up with "try another email".
-  /// Here sign-up is only the first attempt. When the email is
-  /// already registered, the same email and password are used to
-  /// sign in instead. If the staff row exists, it is returned.
-  /// If the account exists but its staff row was never created
-  /// (an earlier setup stopped half way), the row is created for
-  /// the signed-in account and the user is let in. Nothing is
-  /// ever claimed to be created before a session and a staff
-  /// row really exist.
+  /// Creates the owner account on first use. When the email
+  /// already has a staff row, the typed password must match the
+  /// stored hash: a match recovers the existing account, a
+  /// mismatch fails with the plain wrong-password message.
+  /// Nothing is ever claimed to be created before the staff row
+  /// really exists.
   Future<EnsureOwnerResult> ensureOwner({
     required String name,
     required String email,
@@ -117,85 +106,20 @@ class AuthService {
     required String businessName,
   }) async {
     if (!isValidPassword(password)) {
-      throw const AuthFailure(
-        AuthFailureKind.unknown,
-        'Kata sandi minimal 6 karakter.',
-      );
+      throw const AuthFailure('Kata sandi minimal 6 karakter.');
     }
     if (!isValidPin(pin)) {
-      throw const AuthFailure(
-        AuthFailureKind.unknown,
-        'PIN harus 4 sampai 6 angka.',
-      );
+      throw const AuthFailure('PIN harus 4 sampai 6 angka.');
     }
     final trimmedEmail = email.trim();
-    final client = SupabaseConfig.client;
-    if (client == null) {
-      throw const AuthFailure(
-        AuthFailureKind.unknown,
-        'Akun belum siap. Coba lagi nanti.',
-      );
-    }
-    final signedInEmail = client.auth.currentUser?.email?.toLowerCase();
-    var alreadyRegistered = signedInEmail == trimmedEmail.toLowerCase();
-    if (!alreadyRegistered) {
-      // A session for a different email must not leak into this
-      // setup: sign out first so the new account owns its rows.
-      if (client.auth.currentUser != null) {
-        try {
-          await client.auth.signOut();
-        } catch (_) {}
-      }
-      try {
-        await client.auth.signUp(email: trimmedEmail, password: password);
-      } catch (e) {
-        final kind = classifyAuthFailure(e.toString());
-        if (kind == AuthFailureKind.alreadyRegistered) {
-          alreadyRegistered = true;
-        } else if (kind == AuthFailureKind.emailNotConfirmed) {
-          throw AuthFailure(
-            kind,
-            authFailureMessage(kind),
-            canResendConfirmation: true,
-          );
-        } else {
-          throw AuthFailure(kind, authFailureMessage(kind));
-        }
-      }
-    }
-    if (client.auth.currentUser == null) {
-      try {
-        await client.auth.signInWithPassword(
-          email: trimmedEmail,
-          password: password,
-        );
-      } catch (e) {
-        final kind = classifyAuthFailure(e.toString());
-        if (kind == AuthFailureKind.emailNotConfirmed) {
-          throw AuthFailure(
-            kind,
-            authFailureMessage(kind),
-            canResendConfirmation: true,
-          );
-        }
-        if (kind == AuthFailureKind.invalidCredentials) {
-          throw const AuthFailure(
-            AuthFailureKind.invalidCredentials,
-            'Kata sandi salah untuk email ini. Periksa kata sandi, lalu coba lagi.',
-          );
-        }
-        throw AuthFailure(kind, authFailureMessage(kind));
-      }
-    }
-    if (client.auth.currentUser == null) {
-      throw const AuthFailure(
-        AuthFailureKind.unknown,
-        'Akun tidak bisa dibuat. Coba lagi nanti.',
-      );
-    }
     final existing = await _staffByEmail(trimmedEmail);
     if (existing != null) {
-      await _mirrorFirebase(trimmedEmail, password);
+      final expected = hashCredentialHex(password, trimmedEmail.toLowerCase());
+      if (existing['password_hash'] != expected) {
+        throw const AuthFailure(
+          'Kata sandi salah untuk email ini. Periksa kata sandi, lalu coba lagi.',
+        );
+      }
       return EnsureOwnerResult(staff: existing, recovered: true);
     }
     final id = newId();
@@ -215,22 +139,7 @@ class AuthService {
     };
     await _store.insert('staff_users', row);
     await _logActivity(name.trim(), 'Owner', 'Buat akun pemilik', '');
-    await _mirrorFirebase(trimmedEmail, password);
-    return EnsureOwnerResult(
-      staff: row,
-      recovered: alreadyRegistered,
-      createdStaffRow: alreadyRegistered,
-    );
-  }
-
-  /// Mirrors the account to Firebase Auth so reset and
-  /// verification emails can go through Firebase. Best effort
-  /// only: the Supabase account already works without it, and a
-  /// missing mirror is healed at the next sign-in recovery.
-  Future<void> _mirrorFirebase(String email, String password) async {
-    try {
-      await FirebaseAuthService().ensureMirrorUser(email, password);
-    } catch (_) {}
+    return EnsureOwnerResult(staff: row);
   }
 
   Future<Map<String, dynamic>> signInWithEmail(
@@ -238,85 +147,21 @@ class AuthService {
     String password,
   ) async {
     final trimmedEmail = email.trim();
-    final client = SupabaseConfig.client;
-    if (client == null) {
-      throw const AuthFailure(
-        AuthFailureKind.unknown,
-        'Email atau kata sandi salah.',
-      );
-    }
-    try {
-      await client.auth.signInWithPassword(
-        email: trimmedEmail,
-        password: password,
-      );
-    } catch (e) {
-      final kind = classifyAuthFailure(e.toString());
-      try {
-        await _recordLoginAttempt(identifier: trimmedEmail, success: false);
-      } catch (_) {}
-      throw AuthFailure(
-        kind,
-        authFailureMessage(kind),
-        canResendConfirmation: kind == AuthFailureKind.emailNotConfirmed,
-      );
-    }
-    var local = await _staffByEmail(trimmedEmail);
+    final local = await _staffByEmail(trimmedEmail);
     if (local == null) {
-      // The email account signed in, but no staff row exists for
-      // it. This is the orphan case: the owner must recover it
-      // through the setup form with the same email and password,
-      // which creates the missing row. Never pretend the login
-      // failed because of a wrong password.
       try {
         await _recordLoginAttempt(identifier: trimmedEmail, success: false);
       } catch (_) {}
-      throw const AuthFailure(
-        AuthFailureKind.staffRowMissing,
-        'Akun email kamu sudah masuk, tetapi data pemilik belum ada. Isi form buat akun pemilik dengan email dan kata sandi yang sama untuk memulihkannya.',
-      );
+      throw const AuthFailure('Email atau kata sandi salah.');
     }
-    // Supabase Auth just proved this password is current, so a
-    // stale local hash must not block the sign-in. This happens
-    // after a password reset through the recovery page on the
-    // owner's domain, which changes the Supabase password only.
-    // The stored hash is synced to the proven password; lockout
-    // and active checks in _checkCredential still apply.
-    final provenHash = hashCredentialHex(password, trimmedEmail.toLowerCase());
-    if (local['password_hash'] != provenHash) {
-      try {
-        await _store.update('staff_users', local['id'] as String, {
-          'password_hash': provenHash,
-        });
-      } catch (_) {}
-      local = {...local, 'password_hash': provenHash};
-    }
-    return _checkCredential(local, provenHash, 'password_hash', trimmedEmail);
+    final expected = hashCredentialHex(password, trimmedEmail.toLowerCase());
+    return _checkCredential(local, expected, 'password_hash', trimmedEmail);
   }
 
-  /// Sends another signup confirmation email. Only offered when
-  /// a sign-in or sign-up actually reported an unconfirmed email.
-  Future<void> resendConfirmationEmail(String email) async {
-    final trimmedEmail = email.trim();
-    final client = SupabaseConfig.client;
-    if (client == null) {
-      throw const AuthFailure(
-        AuthFailureKind.unknown,
-        'Terjadi kesalahan. Coba lagi nanti.',
-      );
-    }
-    try {
-      await client.auth.resend(email: trimmedEmail, type: OtpType.signup);
-    } catch (e) {
-      final kind = classifyAuthFailure(e.toString());
-      throw AuthFailure(kind, authFailureMessage(kind));
-    }
-  }
-
+  /// PIN login needs no email session: the PIN is checked
+  /// against every staff row, and only the row whose salted hash
+  /// matches can open. Lockout and active checks still apply.
   Future<Map<String, dynamic>> signInWithPin(String pin) async {
-    if (SupabaseConfig.client?.auth.currentUser == null) {
-      throw Exception('Masuk dengan email dulu sebelum memakai PIN.');
-    }
     final staff = await _staff();
     for (final s in staff) {
       final hash = s['pin_hash'] as String?;
@@ -454,118 +299,71 @@ class AuthService {
     if (current == null || current != expected) {
       throw Exception('Kata sandi lama salah.');
     }
-    // Change the Supabase Auth password first, while the session
-    // that proved the old password is active. Changing only the
-    // local hash would leave the two out of step and the next
-    // email sign-in would fail. When there is no live session,
-    // keep the previous local-only behavior.
-    final client = SupabaseConfig.client;
-    final sessionUser = client?.auth.currentUser;
-    if (client != null &&
-        sessionUser != null &&
-        sessionUser.email?.toLowerCase() == email.trim().toLowerCase()) {
-      try {
-        await client.auth.updateUser(UserAttributes(password: newPassword));
-      } catch (_) {
-        throw Exception(
-          'Kata sandi belum bisa diubah. Periksa koneksi internet, lalu coba lagi.',
-        );
-      }
-    }
     await _store.update('staff_users', staffId, {
       'password_hash': hashCredentialHex(
         newPassword,
         email.trim().toLowerCase(),
       ),
     });
-    // Keep the Firebase mirror in step. A failure here never
-    // blocks the change: the login-time recovery heals the
-    // mirror the next time the user resets through Firebase.
-    try {
-      await FirebaseAuthService().syncPasswordChange(
-        email,
-        currentPassword,
-        newPassword,
-      );
-    } catch (_) {}
   }
 
-  Future<void> sendPasswordReset(String email) async {
-    // Firebase owns reset emails when it initialized: the link
-    // opens the handler page on the owner's domain, which applies
-    // the reset and syncs the new password back to Supabase. When
-    // Firebase is not initialized, the Supabase reset page is used.
-    if (FirebaseConfig.initialized) {
-      await FirebaseAuthService().sendPasswordReset(email.trim());
-      return;
+  /// Offline password recovery: an Owner or Manager PIN proves
+  /// the request, then the password hash for [email] is replaced
+  /// and the account is unlocked. There is no reset email. The
+  /// PIN is checked against the stored hash directly, without
+  /// the lockout check: the reset exists precisely for a locked
+  /// account, and the PIN itself is the proof. Inactive
+  /// accounts still cannot reset.
+  Future<void> resetPasswordByOwnerPin({
+    required String email,
+    required String ownerPin,
+    required String newPassword,
+  }) async {
+    if (!isValidPassword(newPassword)) {
+      throw Exception('Kata sandi baru minimal 6 karakter.');
     }
-    final client = SupabaseConfig.client;
-    if (client == null) {
+    String? approver;
+    for (final s in await _staff()) {
+      final role = roleFromName(s['role'] as String?);
+      if (!Permissions.canApproveDiscount(role)) continue;
+      if (intVal(s['is_active']) != 1) continue;
+      final hash = s['pin_hash'] as String?;
+      if (hash == null || hash.isEmpty) continue;
+      if (hashCredentialHex(ownerPin.trim(), s['id'] as String) == hash) {
+        approver = s['name'] as String;
+        break;
+      }
+    }
+    if (approver == null) {
       throw Exception(
-        'Pemulihan kata sandi butuh koneksi akun online. Hubungi pemilik usaha untuk mengatur ulang kata sandi.',
+        'PIN pemilik salah. Hanya pemilik atau manager yang bisa mengatur ulang kata sandi.',
       );
     }
-    try {
-      // The link in the email opens the reset page on the owner's
-      // own domain, where the new password is set. That page must
-      // be allowlisted in the Supabase dashboard under
-      // Authentication, URL Configuration, Redirect URLs.
-      await client.auth.resetPasswordForEmail(
-        email.trim(),
-        redirectTo: passwordResetRedirectUrl,
-      );
-    } catch (_) {
-      throw Exception('Gagal mengirim email pemulihan. Coba lagi nanti.');
+    final staff = await _staffByEmail(email);
+    if (staff == null) {
+      throw Exception('Email tidak ditemukan di HP ini.');
     }
-  }
-
-  /// After Firebase verified the email address, copies that
-  /// confirmation to the Supabase account so sign-in stops being
-  /// blocked. Returns true when the account is confirmed.
-  Future<bool> verifyEmailViaFirebase(String email, String password) async {
-    if (!FirebaseConfig.initialized) return false;
-    try {
-      return await FirebaseAuthService().confirmEmail(email.trim(), password);
-    } on AuthBridgeUnavailable {
-      rethrow;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// After the user reset the password through Firebase, copies
-  /// the new password to the Supabase account. Returns true when
-  /// the passwords match again.
-  Future<bool> recoverPasswordViaFirebase(String email, String password) async {
-    if (!FirebaseConfig.initialized) return false;
-    try {
-      return await FirebaseAuthService().recoverAfterReset(
-        email.trim(),
-        password,
-      );
-    } on AuthBridgeUnavailable {
-      rethrow;
-    } catch (_) {
-      return false;
-    }
+    await _store.update('staff_users', staff['id'] as String, {
+      'password_hash': hashCredentialHex(
+        newPassword,
+        email.trim().toLowerCase(),
+      ),
+      'failed_attempts': 0,
+      'locked_until': null,
+    });
+    await _logActivity(
+      approver,
+      'Owner',
+      'Atur ulang kata sandi',
+      'Kata sandi ${staff['name']} diatur ulang dengan PIN pemilik.',
+    );
   }
 
   Future<void> signOut(String? name, String? role) async {
-    final client = SupabaseConfig.client;
-    if (client != null) {
-      try {
-        await client.auth.signOut();
-      } catch (_) {}
-    }
     if (name != null) {
       try {
         await _logActivity(name, role ?? '', 'Keluar', '');
       } catch (_) {}
     }
-  }
-
-  String? get currentEmail {
-    final client = SupabaseConfig.client;
-    return client?.auth.currentUser?.email;
   }
 }

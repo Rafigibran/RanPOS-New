@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/permissions.dart';
-import '../core/plans.dart';
 import '../data/pos_service.dart';
 import '../data/repository.dart';
 
@@ -56,19 +55,12 @@ final languageProvider = StateProvider<String>((_) => 'system');
 /// Light or dark, persisted in app_settings under theme_mode.
 final themeModeProvider = StateProvider<ThemeMode>((_) => ThemeMode.light);
 
-/// Signed-in staff display name and role name, null when no PIN
-/// session is active. Supabase Auth email sessions are separate.
+/// Signed-in staff display name and role name, null when no
+/// session is active.
 final staffSessionProvider = StateProvider<Map<String, String>?>((_) => null);
 
-/// Business settings loaded from Supabase, refreshed on bump.
+/// Business settings loaded from the local database, refreshed on bump.
 final businessProvider = FutureProvider<Map<String, dynamic>?>((ref) async {
   ref.watch(refreshProvider);
   return ref.read(repoProvider).business();
-});
-
-/// Current subscription plan limits, refreshed on bump.
-final planProvider = FutureProvider<PlanLimits>((ref) async {
-  ref.watch(refreshProvider);
-  final plan = await ref.read(posProvider).currentPlan();
-  return planLimits[plan]!;
 });

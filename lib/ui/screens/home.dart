@@ -348,7 +348,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                     children: [
                       _statCard(
                         icon: Icons.soup_kitchen,
-                        color: RanTheme.amber,
+                        color: RanTheme.warningOf(context),
                         label: tr('inProgress'),
                         value: '$inProgress',
                       ),

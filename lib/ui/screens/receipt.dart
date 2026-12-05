@@ -3,10 +3,8 @@ import '../../core/l10n.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/money.dart';
-import '../../core/plans.dart';
 import '../../core/receipt.dart';
 import '../../data/exports.dart';
-import '../../data/pos_service.dart';
 import '../../data/printer_service.dart';
 import '../widgets.dart';
 
@@ -241,18 +239,6 @@ Future<void> showReceiptDialog(
                   ),
                   TextButton.icon(
                     onPressed: () async {
-                      final plan = await PosService().currentPlan();
-                      if (plan == PlanId.free) {
-                        if (!context.mounted) return;
-                        await showPlanGateSheet(
-                          context,
-                          feature: 'Cetak Bluetooth',
-                          requiredPlan: PlanId.starter,
-                          onViewPlans: () =>
-                              Navigator.of(context).pushNamed('/subscription'),
-                        );
-                        return;
-                      }
                       final text = buildReceiptText(
                         businessName: biz?['name'] as String? ?? 'RanPOS',
                         address: biz?['address'] as String? ?? '',

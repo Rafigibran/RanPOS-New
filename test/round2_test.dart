@@ -5,7 +5,6 @@ import 'package:ranpos/core/auth_logic.dart';
 import 'package:ranpos/core/cart.dart';
 import 'package:ranpos/core/permissions.dart';
 import 'package:ranpos/core/plain_text.dart';
-import 'package:ranpos/core/plans.dart';
 import 'package:ranpos/data/pos_service.dart';
 
 void main() {
@@ -118,54 +117,6 @@ void main() {
           subtotalMinor: 0,
         ),
         isTrue,
-      );
-    });
-  });
-
-  group('plan gates', () {
-    test(
-      'FREE limits: 50 products, 100 sales, 1 account, 1 outlet, no bluetooth',
-      () {
-        final free = planLimits[PlanId.free]!;
-        expect(free.maxProducts, 50);
-        expect(free.maxTransactionsPerMonth, 100);
-        expect(free.maxAccounts, 1);
-        expect(free.maxOutlets, 1);
-        expect(free.bluetoothPrinting, isFalse);
-        expect(canAddProduct(free, 49), isTrue);
-        expect(canAddProduct(free, 50), isFalse);
-        expect(canCreateSale(free, 99), isTrue);
-        expect(canCreateSale(free, 100), isFalse);
-        expect(canAddAccount(free, 0), isTrue);
-        expect(canAddAccount(free, 1), isFalse);
-        expect(canAddOutlet(free, 1), isFalse);
-      },
-    );
-    test(
-      'STARTER allows bluetooth and 2 accounts, BUSINESS is the top tier',
-      () {
-        final starter = planLimits[PlanId.starter]!;
-        final business = planLimits[PlanId.business]!;
-        expect(starter.bluetoothPrinting, isTrue);
-        expect(starter.maxAccounts, 2);
-        expect(starter.maxProducts, 1000);
-        expect(business.maxAccounts, 15);
-        expect(business.maxOutlets, 3);
-        expect(business.maxProducts, 15000);
-        expect(starter.atLeast(PlanId.free), isTrue);
-        expect(starter.atLeast(PlanId.business), isFalse);
-        expect(business.atLeast(PlanId.starter), isTrue);
-        expect(planLimits[PlanId.free]!.atLeast(PlanId.starter), isFalse);
-      },
-    );
-    test('plan limit exceptions carry plain upgrade messages', () {
-      expect(
-        () => checkAddProduct(planLimits[PlanId.free]!, 50),
-        throwsA(isA<PlanLimitException>()),
-      );
-      expect(
-        () => checkCreateSale(planLimits[PlanId.free]!, 100),
-        throwsA(isA<PlanLimitException>()),
       );
     });
   });

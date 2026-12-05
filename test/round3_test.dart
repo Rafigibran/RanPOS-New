@@ -1,15 +1,14 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ranpos/core/plans.dart';
 import 'package:ranpos/data/memory_store.dart';
 import 'package:ranpos/data/pos_service.dart';
 import 'package:ranpos/data/repository.dart';
 import 'package:ranpos/data/store.dart';
 
-/// A store that always fails on writes, the way the real store
-/// fails when the data cannot be reached. Reads delegate to a
-/// memory store so a test can prove nothing was stored.
+/// A store that always fails on writes, the way the local store
+/// fails when the database cannot be written. Reads delegate to
+/// a memory store so a test can prove nothing was stored.
 class FailingStore implements DataStore {
   final MemoryStore _inner = MemoryStore();
 
@@ -54,7 +53,7 @@ class FailingStore implements DataStore {
 
   @override
   Future<Map<String, dynamic>> insert(String table, Map<String, dynamic> row) {
-    throw const StoreException('Periksa koneksi internet, lalu coba lagi.');
+    throw const StoreException('Terjadi kesalahan. Coba lagi nanti.');
   }
 
   @override
@@ -63,27 +62,37 @@ class FailingStore implements DataStore {
     Map<String, dynamic> row, {
     String onConflict = 'id',
   }) {
-    throw const StoreException('Periksa koneksi internet, lalu coba lagi.');
+    throw const StoreException('Terjadi kesalahan. Coba lagi nanti.');
   }
 
   @override
   Future<void> update(String table, String id, Map<String, dynamic> values) {
-    throw const StoreException('Periksa koneksi internet, lalu coba lagi.');
+    throw const StoreException('Terjadi kesalahan. Coba lagi nanti.');
   }
 
   @override
   Future<void> delete(String table, String id) {
-    throw const StoreException('Periksa koneksi internet, lalu coba lagi.');
+    throw const StoreException('Terjadi kesalahan. Coba lagi nanti.');
   }
 
   @override
   Future<void> deleteWhere(String table, String column, Object? value) {
-    throw const StoreException('Periksa koneksi internet, lalu coba lagi.');
+    throw const StoreException('Terjadi kesalahan. Coba lagi nanti.');
   }
 
   @override
   Future<int> count(String table, {Map<String, Object?>? eq}) =>
       _inner.count(table, eq: eq);
+
+  @override
+  Future<Map<String, List<Map<String, dynamic>>>> dumpTables(
+    List<String> tables,
+  ) => _inner.dumpTables(tables);
+
+  @override
+  Future<void> restoreTables(Map<String, List<Map<String, dynamic>>> data) {
+    throw const StoreException('Terjadi kesalahan. Coba lagi nanti.');
+  }
 }
 
 Map<String, dynamic> productRow(String id, {int stock = 10}) => {
@@ -175,60 +184,69 @@ void main() {
     });
   });
 
-  group('package limits on the new layer', () {
-    test('FREE stops at 50 active products', () async {
+  group('no limits: every feature is open', () {
+    test('more than 50 products, 100 sales, outlets and accounts', () async {
       final store = MemoryStore();
+      final repo = Repository(store: store);
       final pos = PosService(store: store);
-      for (var i = 0; i < 50; i++) {
-        await store.insert('products', productRow('p$i'));
+      await repo.upsertMenuItem(productRow('p1', stock: 10000));
+      for (var i = 0; i < 59; i++) {
+        await store.insert('products', productRow('px$i'));
       }
-      expect(pos.checkProductLimit, throwsA(isA<PlanLimitException>()));
-    });
-
-    test('FREE stops at 100 sales in a month', () async {
-      final store = MemoryStore();
-      final pos = PosService(store: store);
-      final now = nowIso();
-      for (var i = 0; i < 100; i++) {
-        await store.insert('sales', {
-          'id': 's$i',
-          'display_number': 'RAN-$i',
-          'order_type': 'takeaway',
-          'order_status': 'completed',
-          'total_minor': 10000,
-          'created_at': now,
-        });
-      }
-      await expectLater(
-        pos.createSale(
+      expect((await repo.menuItems()).length, 60);
+      for (var i = 0; i < 101; i++) {
+        await pos.createSale(
           lines: [
             {
               'id': 'p1',
               'name': 'Produk p1',
               'price_minor': 10000,
+              'cost_minor': 6000,
               'qty': 1,
-              'stock_tracking': 0,
-              'stock_quantity': 0,
+              'stock_tracking': 1,
+              'stock_quantity': 10000,
             },
           ],
-          payments: [],
-        ),
-        throwsA(isA<PlanLimitException>()),
-      );
+          payments: [
+            {'method': 'cash', 'amount_minor': 11000},
+          ],
+          taxPercent: 10,
+          cashierName: 'Pemilik',
+        );
+      }
+      expect(await store.count('sales'), 101);
+      for (var i = 0; i < 5; i++) {
+        await pos.upsertOutlet({'id': 'o$i', 'name': 'Outlet $i'});
+      }
+      expect((await pos.outlets()).length, 5);
+      for (var i = 0; i < 20; i++) {
+        await pos.upsertStaff({
+          'id': 's$i',
+          'name': 'Staf $i',
+          'email': 'staf$i@contoh.id',
+          'role': 'cashier',
+          'is_active': 1,
+        });
+      }
+      expect((await pos.staff()).length, 20);
     });
 
-    test('BUSINESS allows more than 50 products', () async {
+    test('stock transfer between outlets works', () async {
       final store = MemoryStore();
       final pos = PosService(store: store);
-      await pos.setPlan(PlanId.business);
-      for (var i = 0; i < 51; i++) {
-        await store.insert('products', productRow('p$i'));
-      }
-      await pos.checkProductLimit();
+      await store.insert('products', productRow('p1', stock: 10));
+      await pos.transferStock(
+        itemId: 'p1',
+        qty: 3,
+        fromOutlet: 'o1',
+        toOutlet: 'o2',
+      );
+      final after = await store.byId('products', 'p1');
+      expect(after?['stock_quantity'], 7);
     });
   });
 
-  group('clean failure when the store cannot be reached', () {
+  group('clean failure when the store fails', () {
     test('writes fail with a plain message and store nothing', () async {
       final store = FailingStore();
       final repo = Repository(store: store);
@@ -238,7 +256,7 @@ void main() {
           isA<StoreException>().having(
             (e) => e.message,
             'message',
-            'Periksa koneksi internet, lalu coba lagi.',
+            'Terjadi kesalahan. Coba lagi nanti.',
           ),
         ),
       );
@@ -246,55 +264,57 @@ void main() {
       expect(await repo.menuItems(), isEmpty);
     });
 
-    test(
-      'the default store fails plainly when the build has no setup',
-      () async {
-        // In tests no build configuration is supplied, so the real
-        // store must fail instead of pretending to save locally.
-        final repo = Repository();
-        await expectLater(repo.business(), throwsA(isA<StoreException>()));
-        try {
-          await repo.business();
-          fail('expected a StoreException');
-        } on StoreException catch (e) {
-          expect(e.message, isNot(contains('Exception')));
-          expect(e.message.toLowerCase(), isNot(contains('supabase')));
-        }
-      },
-    );
+    test('the default store is the local SQLite store', () {
+      expect(createStore(), isA<DataStore>());
+    });
   });
 
-  group('backend detail menu is gone', () {
-    test('no backend form, credential storage, or sync screen remains', () {
+  group('no server integration remains', () {
+    test('no server, plan, payment, or admin-panel code remains in lib', () {
       const forbidden = [
-        '_ServerBackupForm',
-        'SupabaseBackup',
-        'saveConnection',
-        'testConnection',
-        'supabase_url',
-        'supabase_key',
-        'SyncService',
-        'SyncPage',
-        'class RanDb',
-        'package:sqflite',
-        'sync_screen.dart',
-        'supabase_backup.dart',
-        'sync_service.dart',
-        'db.dart',
-        'SakuRupiahService',
+        'supabase',
+        'Supabase',
+        'firebase',
+        'Firebase',
+        'env_config',
+        'SupabaseConfig',
+        'FirebaseConfig',
+        'AuthBridge',
+        'google-services',
+        'plans.dart',
+        'PlanId',
+        'planLimits',
+        'PlanLimit',
+        'subscription',
+        'Subscription',
+        'showPlanGateSheet',
+        'planProvider',
+        'currentPlan',
+        'subscription_plan',
+        'checkProductLimit',
+        'checkCreateSale',
+        'canAddProduct',
+        'canCreateSale',
+        'canAddOutlet',
+        'canAddAccount',
+        'manual_payment',
+        'ManualPayment',
+        'SakuRupiah',
         'sakurupiah',
-        'sakurupiah_service',
-        'sakurupiah-create',
-        'sakurupiah-webhook',
+        'SekaliPay',
+        'sekalipay',
         'QrisService',
         'qris_service',
-        'qris_payment',
         'dana-qris',
         'dana_qris',
-        'SekaliPayService',
-        'sekalipay_service',
-        'sekalipay-payment',
-        'sekalipay',
+        'super-admin',
+        'ADMIN_EMAILS',
+        'SyncService',
+        'SyncPage',
+        'saveConnection',
+        'testConnection',
+        'sync_service',
+        'sync_screen',
       ];
       final hits = <String>[];
       final libDir = Directory('lib');

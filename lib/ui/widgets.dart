@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import '../core/l10n.dart';
 import '../core/money.dart';
 import '../core/plain_text.dart';
-import '../core/plans.dart';
 import '../data/auth_service.dart';
 import 'theme.dart';
 
+/// A frosted glass card: the gradient backdrop is blurred behind
+/// a translucent fill with a bright rim and a soft shadow. This
+/// is the one card style for the whole app, in both modes.
 class RanCard extends StatelessWidget {
   final Widget child;
   final EdgeInsets padding;
@@ -18,19 +20,21 @@ class RanCard extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Card(
-      color: scheme.surface,
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: scheme.outlineVariant),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Padding(padding: padding, child: child),
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: BackdropFilter(
+        filter: glassBlur,
+        child: Container(
+          decoration: RanTheme.glassDecoration(context),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(20),
+              child: Padding(padding: padding, child: child),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -48,21 +52,30 @@ class StatusChip extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
+    // Base status colours are tuned for light glass. On dark
+    // glass the lighter variants keep small chip text readable.
+    final resolved = color == RanTheme.green
+        ? RanTheme.successOf(context)
+        : color == RanTheme.amber
+        ? RanTheme.warningOf(context)
+        : color == Colors.red
+        ? RanTheme.dangerOf(context)
+        : color;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
+        color: resolved.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 13, color: color),
+          Icon(icon, size: 13, color: resolved),
           const SizedBox(width: 4),
           Text(
             label,
             style: TextStyle(
-              color: color,
+              color: resolved,
               fontSize: 12,
               fontWeight: FontWeight.w700,
             ),
@@ -387,53 +400,3 @@ String? _lastApprover;
 /// Combined helper: ask for approval and return the approver name.
 Future<String?> askApproval(BuildContext context, String reason) =>
     requestApproval(context, reason: reason);
-
-/// Upgrade sheet for plan-gated features. It names the feature,
-/// shows the cheapest plan that unlocks it, and never claims a
-/// feature works when it is locked.
-Future<void> showPlanGateSheet(
-  BuildContext context, {
-  required String feature,
-  required PlanId requiredPlan,
-  required VoidCallback onViewPlans,
-}) async {
-  await showModalBottomSheet<void>(
-    context: context,
-    builder: (ctx) => Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '$feature belum termasuk di paket kamu.',
-            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Fitur ini tersedia mulai paket ${planName(requiredPlan)}. Paket aktif kamu tetap bisa dipakai untuk semua fitur lainnya.',
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                onViewPlans();
-              },
-              child: const Text('Lihat paket'),
-            ),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Nanti saja'),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-}

@@ -1,17 +1,15 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ranpos/core/env_config.dart';
 import 'package:ranpos/core/remembered_email.dart';
+import 'package:ranpos/data/auth_service.dart';
+import 'package:ranpos/data/memory_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Round 8: password recovery through the owner's own domain,
-/// and the sign-in form remembering the last used email. The
-/// live email-to-page-to-sign-in loop cannot run in a unit test,
-/// so these tests cover what can be proven here: the remembered
-/// email storage, the reset redirect default, and the wiring in
-/// source (redirect passed, email remembered on success, no
-/// real credential embedded in the hosted reset page).
+/// Round 8, offline edition: password recovery happens on the
+/// phone with an Owner or Manager PIN, and the sign-in form
+/// remembers the last used email. There is no reset email and
+/// no hosted reset page anymore.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -47,32 +45,61 @@ void main() {
     });
   });
 
-  group('reset redirect', () {
-    test('the default reset page lives on the owner domain', () {
-      expect(
-        passwordResetRedirectUrl,
-        'https://ranpos.biz.id/reset-password.html',
+  group('offline password recovery', () {
+    test('in-app password change updates only the local hash', () async {
+      final store = MemoryStore();
+      final auth = AuthService(store: store);
+      final created = await auth.ensureOwner(
+        name: 'Pemilik',
+        email: 'pemilik@usaha.id',
+        password: 'rahasia1',
+        pin: '1234',
+        businessName: 'Toko Uji',
       );
+      await auth.changePassword(
+        created.staff['id'] as String,
+        'pemilik@usaha.id',
+        'rahasia1',
+        'baru1234',
+      );
+      final staff = await auth.signInWithEmail('pemilik@usaha.id', 'baru1234');
+      expect(staff['id'], created.staff['id']);
     });
 
-    test('the reset call passes the redirect to Supabase', () {
-      final text = File('lib/data/auth_service.dart').readAsStringSync();
-      expect(text, contains('redirectTo: passwordResetRedirectUrl'));
-      expect(text, contains('resetPasswordForEmail'));
+    test('a locked account is unlocked by the PIN reset', () async {
+      final store = MemoryStore();
+      final auth = AuthService(store: store);
+      await auth.ensureOwner(
+        name: 'Pemilik',
+        email: 'pemilik@usaha.id',
+        password: 'rahasia1',
+        pin: '1234',
+        businessName: 'Toko Uji',
+      );
+      for (var i = 0; i < 5; i++) {
+        try {
+          await auth.signInWithEmail('pemilik@usaha.id', 'salah123');
+        } catch (_) {}
+      }
+      await expectLater(
+        auth.signInWithEmail('pemilik@usaha.id', 'rahasia1'),
+        throwsA(predicate((e) => e.toString().contains('terkunci'))),
+      );
+      await auth.resetPasswordByOwnerPin(
+        email: 'pemilik@usaha.id',
+        ownerPin: '1234',
+        newPassword: 'baru1234',
+      );
+      final staff = await auth.signInWithEmail('pemilik@usaha.id', 'baru1234');
+      expect(staff['email'], 'pemilik@usaha.id');
     });
 
-    test('a proven password syncs the local hash after reset', () {
-      // The recovery page changes the Supabase password only, so
-      // sign-in must sync the stored hash instead of rejecting a
-      // password Supabase just accepted.
-      final text = File('lib/data/auth_service.dart').readAsStringSync();
-      expect(text, contains('provenHash'));
-      expect(text, contains("local['password_hash'] != provenHash"));
-    });
-
-    test('in-app password change updates Supabase first', () {
-      final text = File('lib/data/auth_service.dart').readAsStringSync();
-      expect(text, contains('UserAttributes(password: newPassword)'));
+    test('the login screen offers the PIN reset, never an email link', () {
+      final text = File('lib/ui/screens/login.dart').readAsStringSync();
+      expect(text, contains('resetPasswordByOwnerPin'));
+      expect(text, contains('Atur ulang kata sandi'));
+      expect(text, isNot(contains('resetPasswordForEmail')));
+      expect(text, isNot(contains('Kirim ulang email konfirmasi')));
     });
   });
 
@@ -82,18 +109,6 @@ void main() {
       expect(text, contains('loadRememberedEmail'));
       expect(text, contains('saveRememberedEmail'));
       expect(text, contains('_rememberEmail'));
-    });
-  });
-
-  group('hosted reset page', () {
-    test('the page uses placeholders, never a real key', () {
-      final text = File('docs/reset-password.html').readAsStringSync();
-      expect(text, contains('CONTOH.supabase.co'));
-      expect(text, contains('ISI-DENGAN-ANON-KEY-RANPOS'));
-      expect(text, isNot(contains('eyJ')));
-      expect(text, contains('createClient'));
-      expect(text, contains('updateUser'));
-      expect(text, contains('PASSWORD_RECOVERY'));
     });
   });
 }

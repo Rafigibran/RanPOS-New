@@ -4,9 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../core/cart.dart';
 import '../../core/money.dart';
-import '../../core/plain_text.dart';
 import '../../core/permissions.dart';
-import '../../core/plans.dart';
 import '../../data/store.dart';
 import '../../data/exports.dart';
 import '../../state/app_state.dart';
@@ -35,18 +33,6 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
   Future<void> _edit([Map<String, dynamic>? existing]) async {
     final repo = ref.read(repoProvider);
     final pos = ref.read(posProvider);
-    if (existing == null) {
-      try {
-        await pos.checkProductLimit();
-      } on PlanLimitException catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(cleanUserMessage(e))));
-        }
-        return;
-      }
-    }
     final biz = await repo.business();
     final code = biz?['currency_code'] as String? ?? 'IDR';
     final zero = isZeroDecimal(code);
@@ -557,7 +543,6 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
       ),
     );
     if (ok != true || !mounted) return;
-    final pos = ref.read(posProvider);
     final repo = ref.read(repoProvider);
     var imported = 0;
     var skipped = 0;
@@ -571,12 +556,6 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
       if (cells.isEmpty) continue;
       final name = cells[0];
       if (name.isEmpty || name.toLowerCase() == 'name') continue;
-      try {
-        await pos.checkProductLimit();
-      } on PlanLimitException {
-        skipped++;
-        continue;
-      }
       int at(int i) => cells.length > i ? parseIntInput(cells[i]) : 0;
       await repo.upsertMenuItem({
         'id': newId(),
@@ -612,17 +591,6 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
   }
 
   Future<void> _duplicate(Map<String, dynamic> it) async {
-    final pos = ref.read(posProvider);
-    try {
-      await pos.checkProductLimit();
-    } on PlanLimitException catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(cleanUserMessage(e))));
-      }
-      return;
-    }
     final copy = Map<String, dynamic>.from(it)
       ..['id'] = newId()
       ..['name'] = '${it['name']} (salinan)'

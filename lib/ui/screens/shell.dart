@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/l10n.dart';
 import '../../data/auth_service.dart';
+import '../../data/backup_service.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import 'pos.dart';
@@ -62,6 +63,9 @@ class _ShellPageState extends ConsumerState<ShellPage>
       _lastActive = DateTime.now().subtract(Duration(minutes: _lockMinutes));
     } else if (state == AppLifecycleState.resumed) {
       _lastActive = DateTime.now();
+      // A return to the app is a natural moment for the daily
+      // backup check: it only runs when 24 hours have passed.
+      unawaited(BackupService().maybeAutoBackup().catchError((_) => false));
     }
   }
 
@@ -148,19 +152,40 @@ class _ShellPageState extends ConsumerState<ShellPage>
                 ],
               ),
         body: _tab == 0 ? SafeArea(child: pages[_tab]) : pages[_tab],
-        bottomNavigationBar: BottomAppBar(
-          shape: const CircularNotchedRectangle(),
-          notchMargin: 8,
-          color: Theme.of(context).colorScheme.surface,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _nav(Icons.home_outlined, L.t(resolved, 'home'), 0),
-              _nav(Icons.receipt_long_outlined, L.t(resolved, 'orders'), 1),
-              const SizedBox(width: 56),
-              _nav(Icons.table_restaurant_outlined, L.t(resolved, 'tables'), 2),
-              _nav(Icons.grid_view_outlined, L.t(resolved, 'more'), 3),
-            ],
+        bottomNavigationBar: ClipRect(
+          child: BackdropFilter(
+            filter: glassBlur,
+            child: Container(
+              decoration: BoxDecoration(
+                color: RanTheme.glassFillOf(context),
+                border: Border(
+                  top: BorderSide(color: RanTheme.glassBorderOf(context)),
+                ),
+              ),
+              child: BottomAppBar(
+                shape: const CircularNotchedRectangle(),
+                notchMargin: 8,
+                color: Colors.transparent,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    _nav(Icons.home_outlined, L.t(resolved, 'home'), 0),
+                    _nav(
+                      Icons.receipt_long_outlined,
+                      L.t(resolved, 'orders'),
+                      1,
+                    ),
+                    const SizedBox(width: 56),
+                    _nav(
+                      Icons.table_restaurant_outlined,
+                      L.t(resolved, 'tables'),
+                      2,
+                    ),
+                    _nav(Icons.grid_view_outlined, L.t(resolved, 'more'), 3),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
         floatingActionButton: FloatingActionButton(

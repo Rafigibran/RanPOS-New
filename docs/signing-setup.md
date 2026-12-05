@@ -50,8 +50,10 @@ menulisnya ke file build. Nilainya tidak pernah dicetak ke log.
 Bila Secret kosong, langkah penandatanganan dilewati diam-diam
 dan build tetap jalan dengan kunci debug seperti dulu.
 
-Secret Supabase yang sudah ada (`SUPABASE_URL` dan
-`SUPABASE_ANON_KEY`) tidak berubah.
+Secret server lama (`SUPABASE_URL`, `SUPABASE_ANON_KEY`,
+dan Secret Firebase) tidak lagi dipakai sejak v2.0.0 dan
+boleh dihapus dari Settings repo. Hanya 4 Secret
+`ANDROID_*` di atas yang dibaca workflow.
 
 ## 3. Push ulang dan pasang APK baru
 
