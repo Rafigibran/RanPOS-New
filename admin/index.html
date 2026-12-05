@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RanPOS Panel Admin</title>
+<style>
+  :root { color-scheme: light; --blue: #0e85c3; --blue-dark: #075aa3; --ink: #1c2733; --muted: #66788a; --line: #d9e2ea; --bg: #f2f6f9; --card: #ffffff; --green: #1e8e4f; --red: #c0392b; --amber: #9a6a00; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+  header { background: linear-gradient(90deg, #12a8dd, var(--blue-dark)); color: #fff; padding: 14px 20px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+  header h1 { font-size: 20px; margin: 0; }
+  header .who { font-size: 14px; opacity: .95; }
+  header button { background: rgba(255,255,255,.16); color: #fff; border: 1px solid rgba(255,255,255,.5); }
+  main { max-width: 1080px; margin: 0 auto; padding: 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  h2 { font-size: 18px; margin: 0 0 10px; }
+  h3 { font-size: 15px; margin: 18px 0 8px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  input, select, textarea { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: #fff; }
+  button { font: inherit; padding: 9px 14px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+  button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+  button.danger { color: var(--red); border-color: #e5b8b1; }
+  button:disabled { opacity: .55; cursor: wait; }
+  nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  nav button.active { background: var(--blue-dark); border-color: var(--blue-dark); color: #fff; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .stat .num { font-size: 24px; font-weight: 800; margin-top: 4px; }
+  .stat .lbl { font-size: 13px; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+  .pill.pending { background: #fdf0d5; color: var(--amber); }
+  .pill.approved, .pill.active { background: #e2f5e9; color: var(--green); }
+  .pill.rejected { background: #fbe4e1; color: var(--red); }
+  .row-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .row-actions button { padding: 6px 10px; font-size: 13px; }
+  .error { background: #fbe4e1; border: 1px solid #e5b8b1; color: #7a271d; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; white-space: pre-wrap; }
+  .ok { background: #e2f5e9; border: 1px solid #a9dcc0; color: #14532d; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .flag { color: var(--amber); font-weight: 700; }
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: center; justify-content: center; padding: 20px; z-index: 10; }
+  .modal.open { display: flex; }
+  .modal .box { background: #fff; border-radius: 12px; padding: 14px; max-width: 720px; width: 100%; max-height: 90vh; overflow: auto; }
+  .modal img { width: 100%; height: auto; display: block; }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  @media (max-width: 640px) { .form-row { grid-template-columns: 1fr; } table { font-size: 13px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>RanPOS Panel Admin</h1>
+  <div>
+    <span class="who" id="who"></span>
+    <button type="button" id="btn-config" style="display:none">Ganti konfigurasi</button>
+    <button type="button" id="btn-logout" style="display:none">Keluar</button>
+  </div>
+</header>
+<main>
+  <div id="msg"></div>
+
+  <section id="view-config" class="card" style="display:none">
+    <h2>Pengaturan koneksi</h2>
+    <p class="muted">Isi alamat proyek dan kunci anon dari dasbor Supabase, menu Pengaturan, API. Keduanya hanya tersimpan di browser ini, tidak dikirim ke mana pun selain proyek Supabase Anda. Jangan isi kunci service role di sini.</p>
+    <form id="form-config">
+      <label for="cfg-url">URL proyek Supabase</label>
+      <input id="cfg-url" type="url" placeholder="https://namaproyek.supabase.co" required>
+      <label for="cfg-key">Kunci anon</label>
+      <input id="cfg-key" type="text" placeholder="Kunci anon proyek" required>
+      <p><button class="primary" type="submit">Simpan dan lanjut</button></p>
+    </form>
+  </section>
+
+  <section id="view-login" class="card" style="display:none">
+    <h2>Masuk</h2>
+    <p class="muted">Masuk dengan email dan kata sandi akun pemilik yang sama dengan yang dipakai aplikasi RanPOS.</p>
+    <form id="form-login">
+      <label for="login-email">Email</label>
+      <input id="login-email" type="email" required>
+      <label for="login-password">Kata sandi</label>
+      <input id="login-password" type="password" required>
+      <p><button class="primary" type="submit">Masuk</button></p>
+    </form>
+  </section>
+
+  <div id="view-app" style="display:none">
+    <nav id="tabs">
+      <button type="button" data-tab="stats" class="active">Ringkasan</button>
+      <button type="button" data-tab="payments">Pembayaran</button>
+      <button type="button" data-tab="users">Pengguna</button>
+      <button type="button" data-tab="plans">Langganan</button>
+      <button type="button" data-tab="business">Usaha</button>
+      <button type="button" data-tab="activity">Aktivitas</button>
+    </nav>
+
+    <section id="tab-stats">
+      <div class="grid" id="stats-grid"></div>
+      <div class="card">
+        <h2>Pembayaran terbaru yang menunggu</h2>
+        <div id="stats-pending"></div>
+      </div>
+    </section>
+
+    <section id="tab-payments" style="display:none">
+      <div class="card">
+        <h2>Pembayaran manual</h2>
+        <p class="muted">Pembeli membayar lewat kode QRIS usaha, lalu mengunggah bukti dari aplikasi. Periksa bukti dan nominalnya, lalu setujui atau tolak. Menyetujui akan mengaktifkan paketnya.</p>
+        <label for="pay-filter">Tampilkan</label>
+        <select id="pay-filter">
+          <option value="pending">Menunggu</option>
+          <option value="">Semua</option>
+          <option value="approved">Disetujui</option>
+          <option value="rejected">Ditolak</option>
+        </select>
+        <div id="pay-list" style="margin-top:12px"></div>
+      </div>
+    </section>
+
+    <section id="tab-users" style="display:none">
+      <div class="card">
+        <h2>Pengguna</h2>
+        <p class="muted">Ubah nama, peran, outlet, dan status aktif. Pengguna baru dibuat dari aplikasi; kata sandi dan PIN tidak diubah dari sini. Membuka kunci akan menghapus hitungan gagal masuknya.</p>
+        <div id="user-list"></div>
+        <h3>Ubah pengguna</h3>
+        <form id="form-user">
+          <input id="user-id" type="hidden">
+          <label for="user-name">Nama</label>
+          <input id="user-name" type="text" required>
+          <div class="form-row">
+            <div>
+              <label for="user-email">Email</label>
+              <input id="user-email" type="email">
+            </div>
+            <div>
+              <label for="user-role">Peran</label>
+              <select id="user-role">
+                <option value="owner">Owner</option>
+                <option value="manager">Manager</option>
+                <option value="cashier">Kasir</option>
+                <option value="stockKeeper">Staf Inventaris</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div>
+              <label for="user-outlet">Outlet</label>
+              <select id="user-outlet"><option value="">Tanpa outlet</option></select>
+            </div>
+            <div>
+              <label for="user-active">Status</label>
+              <select id="user-active">
+                <option value="1">Aktif</option>
+                <option value="0">Nonaktif</option>
+              </select>
+            </div>
+          </div>
+          <p>
+            <button class="primary" type="submit">Simpan perubahan</button>
+            <button type="button" id="btn-unlock">Buka kunci akun</button>
+          </p>
+        </form>
+      </div>
+    </section>
+
+    <section id="tab-plans" style="display:none">
+      <div class="card">
+        <h2>Langganan</h2>
+        <div id="plan-current"></div>
+        <h3>Ubah paket aktif secara manual</h3>
+        <p class="muted">Dipakai bila paket perlu diaktifkan tanpa pembayaran, misalnya pemberian gratis atau koreksi.</p>
+        <form id="form-plan">
+          <label for="plan-select">Paket</label>
+          <select id="plan-select">
+            <option value="free">FREE</option>
+            <option value="starter">STARTER</option>
+            <option value="business">BUSINESS</option>
+          </select>
+          <p><button class="primary" type="submit">Aktifkan paket ini</button></p>
+        </form>
+        <h3>Riwayat langganan</h3>
+        <div id="plan-history"></div>
+      </div>
+    </section>
+
+    <section id="tab-business" style="display:none">
+      <div class="card">
+        <h2>Profil usaha</h2>
+        <form id="form-business">
+          <label for="biz-name">Nama usaha</label>
+          <input id="biz-name" type="text">
+          <div class="form-row">
+            <div>
+              <label for="biz-phone">Nomor HP</label>
+              <input id="biz-phone" type="text">
+            </div>
+            <div>
+              <label for="biz-email">Email</label>
+              <input id="biz-email" type="email">
+            </div>
+          </div>
+          <label for="biz-address">Alamat</label>
+          <textarea id="biz-address" rows="2"></textarea>
+          <div class="form-row">
+            <div>
+              <label for="biz-tax">Pajak persen</label>
+              <input id="biz-tax" type="number" min="0" step="1">
+            </div>
+            <div>
+              <label for="biz-footer">Catatan kaki struk</label>
+              <input id="biz-footer" type="text">
+            </div>
+          </div>
+          <p><button class="primary" type="submit">Simpan profil usaha</button></p>
+        </form>
+      </div>
+    </section>
+
+    <section id="tab-activity" style="display:none">
+      <div class="card">
+        <h2>Riwayat aktivitas</h2>
+        <div id="activity-log"></div>
+        <h3>Percobaan masuk terakhir</h3>
+        <div id="login-attempts"></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<div class="modal" id="proof-modal" role="dialog" aria-label="Bukti pembayaran">
+  <div class="box">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+      <strong id="proof-title">Bukti pembayaran</strong>
+      <button type="button" id="proof-close">Tutup</button>
+    </div>
+    <p class="muted" id="proof-meta"></p>
+    <img id="proof-img" alt="Bukti pembayaran">
+  </div>
+</div>
+
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+const CFG_KEY = 'ranpos_admin_config';
+let client = null;
+let user = null;
+let outlets = [];
+
+const $ = (id) => document.getElementById(id);
+const msgBox = $('msg');
+
+function showMsg(text, kind) {
+  msgBox.innerHTML = '';
+  if (!text) return;
+  const div = document.createElement('div');
+  div.className = kind === 'ok' ? 'ok' : 'error';
+  div.textContent = text;
+  msgBox.appendChild(div);
+}
+
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+function fmtRp(n) {
+  return 'Rp' + new Intl.NumberFormat('id-ID').format(Number(n || 0));
+}
+
+function fmtDate(value) {
+  if (!value) return '-';
+  const d = new Date(value);
+  return isNaN(d) ? String(value) : d.toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function monthStartIso() {
+  const d = new Date();
+  return new Date(d.getFullYear(), d.getMonth(), 1).toISOString();
+}
+
+function missingTableHint(error) {
+  const text = String((error && error.message) || error || '');
+  if (text.includes('manual_payments') || error?.code === '42P01') {
+    return '\nTabel pembayaran manual belum ada. Jalankan file supabase/migrations/202612050001_manual_payments.sql di SQL Editor proyek, lalu muat ulang halaman ini.';
+  }
+  return '';
+}
+
+function loadConfig() {
+  try { return JSON.parse(localStorage.getItem(CFG_KEY) || 'null'); } catch { return null; }
+}
+
+function applyConfig(cfg) {
+  client = createClient(cfg.url, cfg.key, { auth: { persistSession: true, autoRefreshToken: true } });
+}
+
+async function refreshSession() {
+  const { data } = await client.auth.getSession();
+  user = data?.session?.user || null;
+  $('who').textContent = user ? user.email || user.id : '';
+  $('btn-logout').style.display = user ? '' : 'none';
+  $('btn-config').style.display = user ? '' : 'none';
+  $('view-config').style.display = 'none';
+  $('view-login').style.display = user ? 'none' : '';
+  $('view-app').style.display = user ? '' : 'none';
+  if (user) {
+    await loadOutlets();
+    await loadTab(currentTab());
+  }
+}
+
+function currentTab() {
+  return document.querySelector('#tabs button.active')?.dataset.tab || 'stats';
+}
+
+function switchTab(name) {
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  for (const tab of ['stats', 'payments', 'users', 'plans', 'business', 'activity']) {
+    $('tab-' + tab).style.display = tab === name ? '' : 'none';
+  }
+  if (user) loadTab(name);
+}
+
+async function loadOutlets() {
+  const { data, error } = await client.from('outlets').select('id,name').order('name');
+  if (error) { outlets = []; return; }
+  outlets = data || [];
+  const sel = $('user-outlet');
+  sel.innerHTML = '<option value="">Tanpa outlet</option>' +
+    outlets.map((o) => '<option value="' + esc(o.id) + '">' + esc(o.name) + '</option>').join('');
+}
+
+async function loadTab(name) {
+  showMsg('', 'ok');
+  try {
+    if (name === 'stats') await loadStats();
+    if (name === 'payments') await loadPayments();
+    if (name === 'users') await loadUsers();
+    if (name === 'plans') await loadPlans();
+    if (name === 'business') await loadBusiness();
+    if (name === 'activity') await loadActivity();
+  } catch (err) {
+    showMsg('Gagal memuat data: ' + (err.message || err) + missingTableHint(err), 'error');
+  }
+}
+
+async function activePlanName() {
+  const { data } = await client.from('app_settings').select('value').eq('key', 'subscription_plan').limit(1).maybeSingle();
+  if (data?.value) return data.value;
+  const { data: sub } = await client.from('subscriptions').select('plan').eq('status', 'active').order('updated_at', { ascending: false }).limit(1).maybeSingle();
+  return sub?.plan || 'free';
+}
+
+async function loadStats() {
+  const plan = (await activePlanName()).toUpperCase();
+  const monthStart = monthStartIso();
+  const pending = await client.from('manual_payments').select('id', { count: 'exact', head: true }).eq('status', 'pending');
+  const approved = await client.from('manual_payments').select('amount_minor').eq('status', 'approved').gte('reviewed_at', monthStart).limit(1000);
+  const users = await client.from('staff_users').select('id,is_active', { count: 'exact' }).limit(1000);
+  const products = await client.from('products').select('id', { count: 'exact', head: true }).eq('is_active', true);
+  const sales = await client.from('sales').select('total_minor').gte('created_at', monthStart).limit(5000);
+  const outletCount = await client.from('outlets').select('id', { count: 'exact', head: true });
+  const activeUsers = (users.data || []).filter((u) => u.is_active === true || u.is_active === 1).length;
+  const approvedTotal = (approved.data || []).reduce((s, r) => s + Number(r.amount_minor || 0), 0);
+  const salesTotal = (sales.data || []).reduce((s, r) => s + Number(r.total_minor || 0), 0);
+  $('stats-grid').innerHTML = [
+    ['Paket aktif', plan],
+    ['Pembayaran menunggu', String(pending.count ?? 0)],
+    ['Langganan disetujui bulan ini', (approved.data || []).length + ' (' + fmtRp(approvedTotal) + ')'],
+    ['Pengguna aktif', String(activeUsers) + ' dari ' + (users.data || []).length],
+    ['Produk aktif', String(products.count ?? 0)],
+    ['Transaksi bulan ini', (sales.data || []).length + ' (' + fmtRp(salesTotal) + ')'],
+    ['Outlet', String(outletCount.count ?? 0)],
+  ].map(([lbl, num]) => '<div class="stat"><div class="lbl">' + esc(lbl) + '</div><div class="num">' + esc(num) + '</div></div>').join('');
+  const recent = await client.from('manual_payments').select('*').eq('status', 'pending').order('created_at', { ascending: false }).limit(5);
+  $('stats-pending').innerHTML = (recent.data || []).length === 0
+    ? '<p class="muted">Tidak ada pembayaran yang menunggu.</p>'
+    : '<table><tr><th>Tanggal</th><th>Paket</th><th>Nominal</th><th>Pengirim</th></tr>' +
+      (recent.data || []).map((p) => '<tr><td>' + fmtDate(p.created_at) + '</td><td>' + esc(String(p.plan).toUpperCase()) + '</td><td>' + fmtRp(p.amount_minor) + '</td><td>' + esc(p.submitted_by) + '</td></tr>').join('') + '</table>';
+}
+
+function statusPill(status) {
+  const label = status === 'approved' ? 'Disetujui' : status === 'rejected' ? 'Ditolak' : 'Menunggu';
+  return '<span class="pill ' + esc(status) + '">' + label + '</span>';
+}
+
+async function loadPayments() {
+  const filter = $('pay-filter').value;
+  let query = client.from('manual_payments').select('*').order('created_at', { ascending: false }).limit(100);
+  if (filter) query = query.eq('status', filter);
+  const { data, error } = await query;
+  if (error) throw error;
+  const rows = data || [];
+  $('pay-list').innerHTML = rows.length === 0
+    ? '<p class="muted">Tidak ada pembayaran untuk tampilan ini.</p>'
+    : '<table><tr><th>Tanggal</th><th>Paket</th><th>Nominal</th><th>Referensi</th><th>Pengirim</th><th>Status</th><th>Tindakan</th></tr>' +
+      rows.map((p) => {
+        const mismatch = Number(p.amount_minor) !== Number(p.expected_minor);
+        return '<tr><td>' + fmtDate(p.created_at) + '</td>' +
+          '<td>' + esc(String(p.plan).toUpperCase()) + '</td>' +
+          '<td>' + fmtRp(p.amount_minor) + (mismatch ? '<br><span class="flag">Harga paket ' + fmtRp(p.expected_minor) + '</span>' : '') + '</td>' +
+          '<td>' + esc(p.reference) + '</td>' +
+          '<td>' + esc(p.submitted_by) + '</td>' +
+          '<td>' + statusPill(p.status) + (p.note ? '<br><span class="muted">' + esc(p.note) + '</span>' : '') + '</td>' +
+          '<td><div class="row-actions">' +
+            (p.proof_path ? '<button type="button" data-proof="' + esc(p.proof_path) + '" data-ref="' + esc(p.reference) + '">Lihat bukti</button>' : '') +
+            (p.status === 'pending'
+              ? '<input type="text" placeholder="Catatan (opsional)" data-note="' + esc(p.id) + '" style="width:150px">' +
+                '<button type="button" class="primary" data-approve="' + esc(p.id) + '">Setujui</button>' +
+                '<button type="button" class="danger" data-reject="' + esc(p.id) + '">Tolak</button>'
+              : '') +
+          '</div></td></tr>';
+      }).join('') + '</table>';
+  $('pay-list').querySelectorAll('[data-proof]').forEach((b) => b.addEventListener('click', () => openProof(b.dataset.proof, b.dataset.ref)));
+  $('pay-list').querySelectorAll('[data-approve]').forEach((b) => b.addEventListener('click', () => reviewPayment(b.dataset.approve, true)));
+  $('pay-list').querySelectorAll('[data-reject]').forEach((b) => b.addEventListener('click', () => reviewPayment(b.dataset.reject, false)));
+}
+
+async function findPayment(id) {
+  const { data, error } = await client.from('manual_payments').select('*').eq('id', id).single();
+  if (error) throw error;
+  return data;
+}
+
+async function activatePlanRows(plan, reference, actorDetail) {
+  const now = new Date().toISOString();
+  const { data: subs, error: e1 } = await client.from('subscriptions').select('id');
+  if (e1) throw e1;
+  for (const s of subs || []) {
+    const { error } = await client.from('subscriptions').delete().eq('id', s.id);
+    if (error) throw error;
+  }
+  const { error: e2 } = await client.from('subscriptions').insert({
+    id: crypto.randomUUID(), plan, status: 'active', started_at: now, expires_at: null, external_ref: reference, updated_at: now,
+  });
+  if (e2) throw e2;
+  const { error: e3 } = await client.from('app_settings').upsert(
+    { key: 'subscription_plan', value: plan, owner_id: user.id }, { onConflict: 'key' });
+  if (e3) throw e3;
+  const { error: e4 } = await client.from('activity_log').insert({
+    id: crypto.randomUUID(), actor_name: 'Panel Admin', actor_role: 'Owner',
+    action: 'Aktifkan paket', detail: actorDetail,
+  });
+  if (e4) throw e4;
+}
+
+async function reviewPayment(id, approve) {
+  const noteInput = document.querySelector('[data-note="' + id + '"]');
+  const note = noteInput ? noteInput.value.trim() : '';
+  const btn = document.querySelector('[data-' + (approve ? 'approve' : 'reject') + '="' + id + '"]');
+  if (btn) btn.disabled = true;
+  try {
+    const p = await findPayment(id);
+    const now = new Date().toISOString();
+    if (approve) {
+      const { error } = await client.from('manual_payments').update({ status: 'approved', reviewed_at: now, note: note || null, updated_at: now }).eq('id', id);
+      if (error) throw error;
+      await activatePlanRows(p.plan, p.reference, 'Pembayaran ' + p.reference + ' (' + p.plan + ') disetujui di panel admin.');
+      showMsg('Pembayaran ' + p.reference + ' disetujui. Paket ' + String(p.plan).toUpperCase() + ' sudah aktif.', 'ok');
+    } else {
+      const { error } = await client.from('manual_payments').update({ status: 'rejected', reviewed_at: now, note: note || null, updated_at: now }).eq('id', id);
+      if (error) throw error;
+      const { error: e2 } = await client.from('subscriptions').update({ status: 'rejected', updated_at: now }).eq('external_ref', p.reference).eq('status', 'pending');
+      if (e2) throw e2;
+      showMsg('Pembayaran ' + p.reference + ' ditolak.', 'ok');
+    }
+    await loadPayments();
+    await loadStats();
+  } catch (err) {
+    showMsg('Gagal memproses: ' + (err.message || err), 'error');
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function openProof(path, reference) {
+  try {
+    const { data, error } = await client.storage.from('payment-proofs').createSignedUrl(path, 300);
+    if (error) throw error;
+    $('proof-img').src = data.signedUrl;
+    $('proof-meta').textContent = 'Referensi: ' + reference + '. Tautan bukti berlaku 5 menit.';
+    $('proof-modal').classList.add('open');
+  } catch (err) {
+    showMsg('Bukti tidak bisa dibuka: ' + (err.message || err), 'error');
+  }
+}
+
+$('proof-close').addEventListener('click', () => $('proof-modal').classList.remove('open'));
+$('proof-modal').addEventListener('click', (e) => { if (e.target === $('proof-modal')) $('proof-modal').classList.remove('open'); });
+
+async function loadUsers() {
+  const { data, error } = await client.from('staff_users').select('*').order('name').limit(200);
+  if (error) throw error;
+  const rows = data || [];
+  $('user-list').innerHTML = rows.length === 0
+    ? '<p class="muted">Belum ada pengguna.</p>'
+    : '<table><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Outlet</th><th>Aktif</th><th>Masuk terakhir</th><th></th></tr>' +
+      rows.map((u) => {
+        const outlet = outlets.find((o) => o.id === u.outlet_id);
+        return '<tr><td>' + esc(u.name) + '</td><td>' + esc(u.email) + '</td><td>' + esc(roleLabel(u.role)) + '</td>' +
+          '<td>' + esc(outlet ? outlet.name : '-') + '</td><td>' + (u.is_active === true || u.is_active === 1 ? 'Ya' : 'Tidak') + '</td>' +
+          '<td>' + fmtDate(u.last_login_at) + '</td>' +
+          '<td><button type="button" data-edit-user="' + esc(u.id) + '">Ubah</button></td></tr>';
+      }).join('') + '</table>';
+  $('user-list').querySelectorAll('[data-edit-user]').forEach((b) => b.addEventListener('click', () => fillUserForm(b.dataset.editUser, rows)));
+  if (rows.length > 0 && !$('user-id').value) fillUserForm(rows[0].id, rows);
+}
+
+function roleLabel(role) {
+  return { owner: 'Owner', manager: 'Manager', cashier: 'Kasir', stockKeeper: 'Staf Inventaris' }[role] || role;
+}
+
+function fillUserForm(id, rows) {
+  const u = rows.find((r) => r.id === id);
+  if (!u) return;
+  $('user-id').value = u.id;
+  $('user-name').value = u.name || '';
+  $('user-email').value = u.email || '';
+  $('user-role').value = u.role || 'owner';
+  $('user-outlet').value = u.outlet_id || '';
+  $('user-active').value = (u.is_active === true || u.is_active === 1) ? '1' : '0';
+}
+
+$('form-user').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const id = $('user-id').value;
+  if (!id) return;
+  try {
+    const { error } = await client.from('staff_users').update({
+      name: $('user-name').value.trim(),
+      email: $('user-email').value.trim() || null,
+      role: $('user-role').value,
+      outlet_id: $('user-outlet').value || null,
+      is_active: $('user-active').value === '1',
+    }).eq('id', id);
+    if (error) throw error;
+    showMsg('Pengguna diperbarui.', 'ok');
+    await loadUsers();
+  } catch (err) {
+    showMsg('Gagal menyimpan pengguna: ' + (err.message || err), 'error');
+  }
+});
+
+$('btn-unlock').addEventListener('click', async () => {
+  const id = $('user-id').value;
+  if (!id) return;
+  try {
+    const { error } = await client.from('staff_users').update({ failed_attempts: 0, locked_until: null }).eq('id', id);
+    if (error) throw error;
+    showMsg('Kunci akun dibuka. Hitungan gagal masuk dihapus.', 'ok');
+  } catch (err) {
+    showMsg('Gagal membuka kunci: ' + (err.message || err), 'error');
+  }
+});
+
+async function loadPlans() {
+  const plan = await activePlanName();
+  $('plan-current').innerHTML = '<p>Paket aktif saat ini: <strong>' + esc(plan.toUpperCase()) + '</strong></p>';
+  $('plan-select').value = plan;
+  const { data, error } = await client.from('subscriptions').select('*').order('updated_at', { ascending: false }).limit(50);
+  if (error) throw error;
+  const rows = data || [];
+  $('plan-history').innerHTML = rows.length === 0
+    ? '<p class="muted">Belum ada riwayat langganan.</p>'
+    : '<table><tr><th>Paket</th><th>Status</th><th>Referensi</th><th>Diperbarui</th></tr>' +
+      rows.map((s) => '<tr><td>' + esc(String(s.plan).toUpperCase()) + '</td><td>' + statusPill(s.status === 'active' ? 'active' : s.status) + '</td><td>' + esc(s.external_ref) + '</td><td>' + fmtDate(s.updated_at) + '</td></tr>').join('') + '</table>';
+}
+
+$('form-plan').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const plan = $('plan-select').value;
+  try {
+    await activatePlanRows(plan, 'admin-panel', 'Paket ' + plan + ' diaktifkan manual dari panel admin.');
+    showMsg('Paket ' + plan.toUpperCase() + ' sudah aktif.', 'ok');
+    await loadPlans();
+  } catch (err) {
+    showMsg('Gagal mengubah paket: ' + (err.message || err), 'error');
+  }
+});
+
+async function loadBusiness() {
+  const { data, error } = await client.from('business_profile').select('*').eq('id', 'main').limit(1).maybeSingle();
+  if (error) throw error;
+  $('biz-name').value = data?.name || '';
+  $('biz-phone').value = data?.phone || '';
+  $('biz-email').value = data?.email || '';
+  $('biz-address').value = data?.address || '';
+  $('biz-tax').value = data?.tax_percent ?? 10;
+  $('biz-footer').value = data?.receipt_footer || '';
+}
+
+$('form-business').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const payload = {
+      id: 'main',
+      name: $('biz-name').value.trim(),
+      phone: $('biz-phone').value.trim(),
+      email: $('biz-email').value.trim() || null,
+      address: $('biz-address').value.trim(),
+      tax_percent: parseInt($('biz-tax').value, 10) || 0,
+      receipt_footer: $('biz-footer').value.trim() || null,
+      updated_at: new Date().toISOString(),
+    };
+    const { error } = await client.from('business_profile').upsert(payload, { onConflict: 'id' });
+    if (error) throw error;
+    showMsg('Profil usaha disimpan.', 'ok');
+  } catch (err) {
+    showMsg('Gagal menyimpan profil usaha: ' + (err.message || err), 'error');
+  }
+});
+
+async function loadActivity() {
+  const { data, error } = await client.from('activity_log').select('*').order('created_at', { ascending: false }).limit(100);
+  if (error) throw error;
+  const rows = data || [];
+  $('activity-log').innerHTML = rows.length === 0
+    ? '<p class="muted">Belum ada aktivitas.</p>'
+    : '<table><tr><th>Waktu</th><th>Pelaku</th><th>Aksi</th><th>Detail</th></tr>' +
+      rows.map((r) => '<tr><td>' + fmtDate(r.created_at) + '</td><td>' + esc(r.actor_name) + '</td><td>' + esc(r.action) + '</td><td>' + esc(r.detail) + '</td></tr>').join('') + '</table>';
+  const attempts = await client.from('login_attempts').select('*').order('created_at', { ascending: false }).limit(50);
+  const arows = attempts.data || [];
+  $('login-attempts').innerHTML = arows.length === 0
+    ? '<p class="muted">Belum ada percobaan masuk.</p>'
+    : '<table><tr><th>Waktu</th><th>Pengenal</th><th>Berhasil</th></tr>' +
+      arows.map((r) => '<tr><td>' + fmtDate(r.created_at) + '</td><td>' + esc(r.identifier) + '</td><td>' + (r.success === true || r.success === 1 ? 'Ya' : 'Tidak') + '</td></tr>').join('') + '</table>';
+}
+
+$('tabs').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-tab]');
+  if (btn) switchTab(btn.dataset.tab);
+});
+$('pay-filter').addEventListener('change', () => loadPayments());
+
+$('form-config').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const cfg = { url: $('cfg-url').value.trim().replace(/\/+$/, ''), key: $('cfg-key').value.trim() };
+  localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+  applyConfig(cfg);
+  refreshSession();
+});
+
+$('form-login').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const { error } = await client.auth.signInWithPassword({ email: $('login-email').value.trim(), password: $('login-password').value });
+    if (error) throw error;
+    showMsg('', 'ok');
+    await refreshSession();
+  } catch (err) {
+    showMsg('Gagal masuk: ' + (err.message || err), 'error');
+  }
+});
+
+$('btn-logout').addEventListener('click', async () => {
+  await client.auth.signOut();
+  await refreshSession();
+});
+
+$('btn-config').addEventListener('click', async () => {
+  localStorage.removeItem(CFG_KEY);
+  await client.auth.signOut();
+  client = null;
+  user = null;
+  $('view-app').style.display = 'none';
+  $('view-login').style.display = 'none';
+  $('view-config').style.display = '';
+  $('who').textContent = '';
+  $('btn-logout').style.display = 'none';
+  $('btn-config').style.display = 'none';
+});
+
+(function init() {
+  const cfg = loadConfig();
+  if (!cfg || !cfg.url || !cfg.key) {
+    $('view-config').style.display = '';
+    return;
+  }
+  $('cfg-url').value = cfg.url;
+  $('cfg-key').value = cfg.key;
+  applyConfig(cfg);
+  refreshSession();
+})();
+</script>
+</body>
+</html>

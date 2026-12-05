@@ -1,7 +1,7 @@
 name: ranpos
 description: "RanPOS - restaurant point of sale for Android, built with Flutter. All business data is stored in Supabase."
 publish_to: 'none'
-version: 1.5.2+18
+version: 1.6.0+19
 
 environment:
   sdk: ^3.8.0
@@ -35,3 +35,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/qris-wizardnative.png

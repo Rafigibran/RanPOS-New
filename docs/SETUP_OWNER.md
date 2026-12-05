@@ -129,26 +129,27 @@ dan tabel karyawan belum bisa dibaca), jangan buat email baru:
 1. Buka layar Paket dan Langganan. Penghitung pemakaian
    (produk, transaksi bulan ini, akun, outlet) terlihat di
    layar yang sama dengan batas paket aktif.
-2. Pilih paket, lalu ikuti alur di aplikasi: aplikasi meminta
-   tautan bayar ke fungsi server dan membukanya bila ada.
-3. Setelah pembayaran dikonfirmasi di luar aplikasi, Owner
-   mengaktifkan paket dari kartu langganan tertunda dengan
-   PIN Owner. Tanpa aktivasi ini paket lama tetap aktif.
-   Aplikasi tidak pernah menampilkan sukses palsu.
-4. Bila fungsi server belum siap, aplikasi menampilkan pesan
-   sederhana dan langkah aktivasi manual di atas. Itu jalur
-   yang berfungsi sampai pembayaran live terverifikasi.
+2. Pilih paket, lalu ikuti alur di aplikasi: pindai kode QRIS
+   usaha di aplikasi pembayaran, ketik nominal yang dibayar,
+   dan unggah bukti pembayaran.
+3. Pemilik memeriksa bukti di panel admin web dan menyetujui
+   pembayaran, atau mengaktifkan paket dari kartu langganan
+   tertunda dengan PIN Owner. Tanpa persetujuan ini paket lama
+   tetap aktif. Aplikasi tidak pernah menampilkan sukses
+   palsu.
 
-## 6. Deploy fungsi server langganan (owner, bila siap)
+## 6. Pembayaran manual dan panel admin (owner)
 
-Pembayaran paket memakai payment gateway lewat Edge Function
-`sekalipay-payment`. Langkah owner ada di
-`docs/sekalipay-setup.md`: akun merchant dan verifikasi, mode
-Enhanced HMAC, Edge Function Secrets, deploy tempelan satu file,
-webhook dan Return URL, lalu uji sandbox dan satu pembayaran
-nyata. Sampai fungsi ter-deploy dan kunci terisi, aplikasi
-mencatat paket sebagai tertunda dan pemilik mengaktifkannya
-dengan PIN setelah menerima pembayaran di luar aplikasi.
+Pembayaran paket dilakukan manual lewat kode QRIS usaha.
+Pembeli memindai kode itu di aplikasi pembayarannya, mengetik
+nominal yang dibayar, dan mengunggah bukti dari aplikasi.
+Jalankan migrasi `supabase/migrations/202612050001_manual_payments.sql`
+di SQL Editor satu kali, lalu jalankan panel admin web dari
+folder `admin/` di localhost sesuai `admin/README.md`. Di
+panel itu pemilik memeriksa bukti, menyetujui atau menolak
+pembayaran, mengedit pengguna, dan melihat statistik. Fungsi
+server pembayaran lama tidak dipakai lagi dan bisa dihapus
+dari dasbor Supabase.
 
 ## 7. Instal dan uji di HP
 

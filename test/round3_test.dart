@@ -291,6 +291,10 @@ void main() {
         'qris_payment',
         'dana-qris',
         'dana_qris',
+        'SekaliPayService',
+        'sekalipay_service',
+        'sekalipay-payment',
+        'sekalipay',
       ];
       final hits = <String>[];
       final libDir = Directory('lib');

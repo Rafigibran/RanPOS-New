@@ -149,23 +149,22 @@ the Plans screen as usage counters (products, transactions
 this month, accounts, outlets). When FREE reaches 50 products
 or 100 sales in a month, the app refuses the action with a
 clear upgrade message. Paid features show an honest upgrade
-sheet instead of pretending to work. The upgrade flow runs
-end to end inside the app: pick a plan, request a payment
-link from the server function, open the link when one is
-returned, record a pending subscription, and activate with
-the Owner PIN after payment is confirmed outside the app.
-No fake success is ever shown. Until the server function is
-ready, the app shows a plain message and the owner-activation
-steps. Upgrade calls the server function, which creates the
-invoice through the payment gateway and activates the plan on
-confirmation. See `docs/sekalipay-setup.md`.
+sheet instead of pretending to work. The upgrade flow is
+manual: pick a plan, scan the business QRIS code in a payment
+app, type the amount paid, and upload a proof photo. The owner
+verifies the payment in the web admin panel (folder `admin/`,
+runs on localhost) and the plan activates only after approval.
+The owner can also activate a pending plan with the Owner PIN
+from the pending card. No fake success is ever shown, and no
+payment gateway is used. See `admin/README.md`.
 
 ## Deferred, honestly not included
 
 - Customer display, dashboard widget, marketplace and
   accounting integrations, stock prediction.
 - Bluetooth thermal printing on a real printer.
-- Live payments and webhook verification.
+- Live verification of manual payments on a real project, and
+  the admin panel running on the owner's own machine.
 - Live write and read against a real project, on-device
   barcode scan, and on-device visual check. These need the
   owner steps in `docs/SETUP_OWNER.md`.
