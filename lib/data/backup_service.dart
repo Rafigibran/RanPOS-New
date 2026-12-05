@@ -113,7 +113,7 @@ class BackupService {
         : 'ranpos-backup-${_stamp(at)}.json';
     final file = File('${dir.path}/$name');
     final data = await _store.dumpTables(backupTables);
-    final payload = {'version': 1, 'exportedAt': nowIso(), 'tables': data};
+    final payload = {'version': 2, 'exportedAt': nowIso(), 'tables': data};
     await file.writeAsString(jsonEncode(payload));
     try {
       await (await _prefs()).setString(
@@ -161,7 +161,7 @@ class BackupService {
     } catch (_) {
       throw const BackupException('Berkas backup tidak bisa dibaca.');
     }
-    if (decoded is! Map || decoded['version'] != 1) {
+    if (decoded is! Map || decoded['version'] != 2) {
       throw const BackupException('Berkas ini bukan backup RanPOS.');
     }
     final tables = decoded['tables'];

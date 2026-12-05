@@ -8,35 +8,12 @@ import 'package:ranpos/core/plain_text.dart';
 import 'package:ranpos/data/pos_service.dart';
 
 void main() {
-  group('login lockout', () {
-    final now = DateTime(2026, 12, 4, 15, 0);
-    test('four failures do not lock the account', () {
-      expect(isLockedOut(4, now.add(const Duration(minutes: 5)), now), isFalse);
-    });
-    test('five failures lock the account until the lock expires', () {
-      final until = now.add(lockoutDuration);
-      expect(isLockedOut(5, until, now), isTrue);
-      expect(
-        isLockedOut(5, until, until.add(const Duration(seconds: 1))),
-        isFalse,
-      );
-    });
-    test('lockout message uses plain Indonesian with remaining time', () {
-      final msg = lockoutMessage(now.add(const Duration(minutes: 3)), now);
-      expect(msg, contains('Akun terkunci'));
-      expect(msg, contains('3 menit'));
-      expect(
-        lockoutRemaining(now.add(const Duration(seconds: 45)), now).inSeconds,
-        45,
-      );
-    });
-    test('PIN and password rules', () {
+  group('PIN rules and credential hash', () {
+    test('PIN rules', () {
       expect(isValidPin('1234'), isTrue);
       expect(isValidPin('123456'), isTrue);
       expect(isValidPin('123'), isFalse);
       expect(isValidPin('12a4'), isFalse);
-      expect(isValidPassword('rahasia'), isTrue);
-      expect(isValidPassword('12345'), isFalse);
     });
     test('credential hash is deterministic and salted', () {
       expect(

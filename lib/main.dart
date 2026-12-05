@@ -3,11 +3,44 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/l10n.dart';
+import 'core/permissions.dart';
 import 'data/backup_service.dart';
+import 'data/store.dart';
 import 'state/app_state.dart';
-import 'ui/screens/login.dart';
 import 'ui/screens/shell.dart';
 import 'ui/theme.dart';
+
+/// The operator for this launch: the owner staff row when one
+/// exists, otherwise the first staff row, otherwise a built-in
+/// owner. There is no login screen, so this never blocks
+/// startup: a store failure falls back to the built-in owner.
+Future<SessionUser> _resolveOperator() async {
+  const fallback = SessionUser(
+    staffId: 'local-owner',
+    name: 'Pemilik',
+    role: StaffRole.owner,
+  );
+  try {
+    final rows = await createStore().list('staff_users', orderBy: 'name');
+    if (rows.isEmpty) return fallback;
+    Map<String, dynamic>? picked;
+    for (final row in rows) {
+      if (roleFromName(row['role'] as String?) == StaffRole.owner) {
+        picked = row;
+        break;
+      }
+    }
+    picked ??= rows.first;
+    return SessionUser(
+      staffId: picked['id'] as String,
+      name: picked['name'] as String,
+      role: roleFromName(picked['role'] as String?),
+      outletId: picked['outlet_id'] as String?,
+    );
+  } catch (_) {
+    return fallback;
+  }
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,6 +53,7 @@ Future<void> main() async {
   try {
     await BackupService().maybeAutoBackup();
   } catch (_) {}
+  final operator = await _resolveOperator();
   runApp(
     ProviderScope(
       overrides: [
@@ -27,6 +61,8 @@ Future<void> main() async {
         themeModeProvider.overrideWith(
           (_) => savedTheme == 'dark' ? ThemeMode.dark : ThemeMode.light,
         ),
+        currentSessionProvider.overrideWith((_) => operator),
+        staffSessionProvider.overrideWith((_) => operator.toMap()),
       ],
       child: const RanPosApp(),
     ),
@@ -65,23 +101,7 @@ class RanPosApp extends ConsumerWidget {
         return Locale(resolved);
       },
       builder: (context, child) => GlassBackdrop(child: child!),
-      home: const AuthGate(),
-      routes: {'/login': (_) => const LoginPage()},
+      home: const ShellPage(),
     );
-  }
-}
-
-/// The app gate: without a signed-in session the user sees only
-/// the login screen (which also creates the first owner account
-/// on first use). Every screen inside the shell therefore always
-/// has a real session to enforce permissions from.
-class AuthGate extends ConsumerWidget {
-  const AuthGate({super.key});
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final session = ref.watch(currentSessionProvider);
-    final locked = ref.watch(autoLockedProvider);
-    if (session == null) return LoginPage(locked: locked);
-    return const ShellPage();
   }
 }

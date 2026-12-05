@@ -883,47 +883,6 @@ class PosService {
         limit: limit,
       );
 
-  Future<void> recordLoginAttempt({
-    String? staffId,
-    required String identifier,
-    required bool success,
-  }) async {
-    await _store.insert('login_attempts', {
-      'id': newId(),
-      'staff_id': staffId,
-      'identifier': identifier,
-      'success': success ? 1 : 0,
-      'created_at': nowIso(),
-    });
-  }
-
-  Future<List<Map<String, dynamic>>> loginHistory({int limit = 100}) async =>
-      _store.list(
-        'login_attempts',
-        orderBy: 'created_at',
-        descending: true,
-        limit: limit,
-      );
-
-  Future<void> setStaffLock(
-    String staffId,
-    int failedAttempts,
-    String? lockedUntil,
-  ) async {
-    await _store.update('staff_users', staffId, {
-      'failed_attempts': failedAttempts,
-      'locked_until': lockedUntil,
-    });
-  }
-
-  Future<void> touchStaffLogin(String staffId) async {
-    await _store.update('staff_users', staffId, {
-      'last_login_at': nowIso(),
-      'failed_attempts': 0,
-      'locked_until': null,
-    });
-  }
-
   Future<void> setStaffActive(String staffId, bool active) async {
     await _store.update('staff_users', staffId, {'is_active': active ? 1 : 0});
   }

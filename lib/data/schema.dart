@@ -249,15 +249,10 @@ CREATE TABLE IF NOT EXISTS staff_users (
   id TEXT PRIMARY KEY,
   owner_id TEXT NOT NULL DEFAULT 'local-owner',
   name TEXT NOT NULL,
-  email TEXT,
   role TEXT NOT NULL,
   pin_hash TEXT,
-  password_hash TEXT,
   outlet_id TEXT,
   is_active INTEGER NOT NULL DEFAULT 1,
-  last_login_at TEXT,
-  failed_attempts INTEGER NOT NULL DEFAULT 0,
-  locked_until TEXT,
   created_at TEXT
 )''',
   '''
@@ -306,15 +301,6 @@ CREATE TABLE IF NOT EXISTS activity_log (
   actor_role TEXT,
   action TEXT NOT NULL,
   detail TEXT,
-  created_at TEXT
-)''',
-  '''
-CREATE TABLE IF NOT EXISTS login_attempts (
-  id TEXT PRIMARY KEY,
-  owner_id TEXT NOT NULL DEFAULT 'local-owner',
-  staff_id TEXT,
-  identifier TEXT NOT NULL,
-  success INTEGER NOT NULL DEFAULT 0,
   created_at TEXT
 )''',
   '''
@@ -446,8 +432,6 @@ CREATE TABLE IF NOT EXISTS stock_counts (
   'CREATE INDEX IF NOT EXISTS idx_purchase_items_po ON purchase_items(purchase_order_id)',
   'CREATE INDEX IF NOT EXISTS idx_cash_movements_shift ON cash_movements(shift_id)',
   'CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_log(created_at)',
-  'CREATE INDEX IF NOT EXISTS idx_login_created ON login_attempts(created_at)',
-  'CREATE INDEX IF NOT EXISTS idx_staff_email ON staff_users(email)',
 ];
 
 /// Every table the backup dump and restore cover, in creation
@@ -478,7 +462,6 @@ const List<String> backupTables = [
   'floors',
   'tables',
   'activity_log',
-  'login_attempts',
   'vouchers',
   'voucher_uses',
   'recipes',

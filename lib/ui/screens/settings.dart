@@ -46,7 +46,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   final _tax = TextEditingController();
   final _service = TextEditingController();
   final _prefix = TextEditingController();
-  final _lockMinutes = TextEditingController();
   String _currency = 'IDR';
   bool _taxInclusive = false;
   String _dateFormat = 'dd/mm/yyyy';
@@ -93,7 +92,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       if (_methods.isEmpty) _methods = {'cash'};
       _allowNegative = settings['allow_negative_stock'] == '1';
       _rounding = settings['round_total'] == '1';
-      _lockMinutes.text = settings['auto_lock_minutes'] ?? '5';
       _theme = prefs.getString('ranpos_theme_mode') ?? 'light';
       _loaded = true;
     });
@@ -190,8 +188,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     await repo.setSetting('payment_methods', _methods.join(','));
     await repo.setSetting('allow_negative_stock', _allowNegative ? '1' : '0');
     await repo.setSetting('round_total', _rounding ? '1' : '0');
-    final lock = int.tryParse(_lockMinutes.text) ?? 5;
-    await repo.setSetting('auto_lock_minutes', lock.clamp(1, 60).toString());
     ref.read(refreshProvider.notifier).state++;
     if (mounted) {
       showPlainMessage(context, 'Pengaturan tersimpan.');
@@ -374,14 +370,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               title: const Text('Bulatkan total ke 500 terdekat'),
               value: _rounding,
               onChanged: (v) => setState(() => _rounding = v),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _lockMinutes,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Kunci otomatis setelah (menit)',
-              ),
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(

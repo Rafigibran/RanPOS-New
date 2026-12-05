@@ -981,7 +981,6 @@ class L {
       'es': 'Importe no válido',
       'ar': 'المبلغ غير صالح',
     },
-    'login': {'id': 'Masuk', 'en': 'Sign in'},
     'ownerApproval': {'id': 'Persetujuan pemilik', 'en': 'Owner approval'},
     'approve': {'id': 'Setujui', 'en': 'Approve'},
     'lockedOut': {

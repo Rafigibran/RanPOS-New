@@ -4,20 +4,20 @@ import '../core/permissions.dart';
 import '../data/pos_service.dart';
 import '../data/repository.dart';
 
-/// The signed-in user for the whole app. Kept in one place so
-/// every screen reads the same name and role, and so permissions
-/// are enforced from the session, not from a per-screen guess.
+/// The operator for the whole app. There is no login: the app
+/// opens straight to the cashier, and the operator is the owner
+/// staff row when one exists, otherwise a built-in owner. Every
+/// screen reads the same name and role, so receipts, reports,
+/// and the activity log always carry one consistent actor.
 class SessionUser {
   final String staffId;
   final String name;
   final StaffRole role;
-  final String? email;
   final String? outletId;
   const SessionUser({
     required this.staffId,
     required this.name,
     required this.role,
-    this.email,
     this.outletId,
   });
 
@@ -25,23 +25,13 @@ class SessionUser {
     'id': staffId,
     'name': name,
     'role': role.name,
-    if (email != null) 'email': email!,
   };
 }
 
-SessionUser sessionFromStaff(Map<String, dynamic> staff) => SessionUser(
-  staffId: staff['id'] as String,
-  name: staff['name'] as String,
-  role: roleFromName(staff['role'] as String?),
-  email: staff['email'] as String?,
-  outletId: staff['outlet_id'] as String?,
-);
-
+/// The operator, resolved once at startup. Never null in
+/// practice: main() always supplies either a staff row or the
+/// built-in owner.
 final currentSessionProvider = StateProvider<SessionUser?>((_) => null);
-
-/// True when the app was auto-locked for inactivity, so the login
-/// screen can say so instead of looking like a fresh start.
-final autoLockedProvider = StateProvider<bool>((_) => false);
 
 final repoProvider = Provider<Repository>((_) => Repository());
 final posProvider = Provider<PosService>((_) => PosService());
@@ -55,8 +45,8 @@ final languageProvider = StateProvider<String>((_) => 'system');
 /// Light or dark, persisted in app_settings under theme_mode.
 final themeModeProvider = StateProvider<ThemeMode>((_) => ThemeMode.light);
 
-/// Signed-in staff display name and role name, null when no
-/// session is active.
+/// Operator display name and role name, mirroring the session
+/// above for screens that only need the map form.
 final staffSessionProvider = StateProvider<Map<String, String>?>((_) => null);
 
 /// Business settings loaded from the local database, refreshed on bump.

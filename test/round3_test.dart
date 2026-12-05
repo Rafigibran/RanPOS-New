@@ -270,65 +270,100 @@ void main() {
   });
 
   group('no server integration remains', () {
-    test('no server, plan, payment, or admin-panel code remains in lib', () {
-      const forbidden = [
-        'supabase',
-        'Supabase',
-        'firebase',
-        'Firebase',
-        'env_config',
-        'SupabaseConfig',
-        'FirebaseConfig',
-        'AuthBridge',
-        'google-services',
-        'plans.dart',
-        'PlanId',
-        'planLimits',
-        'PlanLimit',
-        'subscription',
-        'Subscription',
-        'showPlanGateSheet',
-        'planProvider',
-        'currentPlan',
-        'subscription_plan',
-        'checkProductLimit',
-        'checkCreateSale',
-        'canAddProduct',
-        'canCreateSale',
-        'canAddOutlet',
-        'canAddAccount',
-        'manual_payment',
-        'ManualPayment',
-        'SakuRupiah',
-        'sakurupiah',
-        'SekaliPay',
-        'sekalipay',
-        'QrisService',
-        'qris_service',
-        'dana-qris',
-        'dana_qris',
-        'super-admin',
-        'ADMIN_EMAILS',
-        'SyncService',
-        'SyncPage',
-        'saveConnection',
-        'testConnection',
-        'sync_service',
-        'sync_screen',
-      ];
-      final hits = <String>[];
-      final libDir = Directory('lib');
-      for (final file in libDir.listSync(recursive: true).whereType<File>()) {
-        if (!file.path.endsWith('.dart')) continue;
-        final text = file.readAsStringSync();
-        for (final word in forbidden) {
-          if (text.contains(word)) {
-            hits.add('${file.path}: $word');
+    test(
+      'no server, plan, payment, admin-panel, or login code remains in lib',
+      () {
+        const forbidden = [
+          'supabase',
+          'Supabase',
+          'firebase',
+          'Firebase',
+          'env_config',
+          'SupabaseConfig',
+          'FirebaseConfig',
+          'AuthBridge',
+          'google-services',
+          'plans.dart',
+          'PlanId',
+          'planLimits',
+          'PlanLimit',
+          'subscription',
+          'Subscription',
+          'showPlanGateSheet',
+          'planProvider',
+          'currentPlan',
+          'subscription_plan',
+          'checkProductLimit',
+          'checkCreateSale',
+          'canAddProduct',
+          'canCreateSale',
+          'canAddOutlet',
+          'canAddAccount',
+          'manual_payment',
+          'ManualPayment',
+          'SakuRupiah',
+          'sakurupiah',
+          'SekaliPay',
+          'sekalipay',
+          'QrisService',
+          'qris_service',
+          'dana-qris',
+          'dana_qris',
+          'super-admin',
+          'ADMIN_EMAILS',
+          'SyncService',
+          'SyncPage',
+          'saveConnection',
+          'testConnection',
+          'sync_service',
+          'sync_screen',
+          // No login remains: the app opens straight to the cashier.
+          'LoginPage',
+          'AuthGate',
+          'signInWith',
+          'ensureOwner',
+          'resetPasswordByOwnerPin',
+          'changePassword',
+          'remembered_email',
+          'login_attempts',
+          'password_hash',
+          'last_login_at',
+          'failed_attempts',
+          'locked_until',
+          'autoLocked',
+          'signOut',
+          'AuthFailure',
+          'isValidPassword',
+          'isLockedOut',
+          'lockoutMessage',
+          'hasAnyStaff',
+          'touchStaffLogin',
+          'loginHistory',
+          'setStaffLock',
+          'recordLoginAttempt',
+          'Lupa kata sandi',
+          'Buat atau pulihkan',
+          'Sudah punya akun',
+          'Email dan kata sandi',
+          'Masuk dengan',
+          'auto_lock_minutes',
+          'Kunci aplikasi',
+          'Ganti pengguna',
+        ];
+        final hits = <String>[];
+        final libDir = Directory('lib');
+        for (final file in libDir.listSync(recursive: true).whereType<File>()) {
+          if (!file.path.endsWith('.dart')) continue;
+          final text = file.readAsStringSync();
+          for (final word in forbidden) {
+            if (text.contains(word)) {
+              hits.add('${file.path}: $word');
+            }
           }
         }
-      }
-      expect(hits, isEmpty, reason: hits.join('\n'));
-    });
+        expect(hits, isEmpty, reason: hits.join('\n'));
+      },
+    );
 
     test('no UI screen asks for a backend address or access key', () {
       const forbiddenUi = [

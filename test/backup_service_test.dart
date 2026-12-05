@@ -51,7 +51,7 @@ void main() {
     expect(file.path, endsWith('ranpos-backup-20261205-203000.json'));
     expect(await file.exists(), isTrue);
     final decoded = jsonDecode(await file.readAsString()) as Map;
-    expect(decoded['version'], 1);
+    expect(decoded['version'], 2);
     final tables = decoded['tables'] as Map;
     expect((tables['products'] as List).length, 1);
     expect((tables['staff_users'] as List).length, 1);
@@ -75,7 +75,7 @@ void main() {
 
   test('restore ignores unknown tables and rejects bad files', () async {
     final good = {
-      'version': 1,
+      'version': 2,
       'exportedAt': nowIso(),
       'tables': {
         'products': [
@@ -98,7 +98,7 @@ void main() {
     await expectLater(
       service.restoreFromBytes(
         Uint8List.fromList(
-          utf8.encode(jsonEncode({'version': 2, 'tables': {}})),
+          utf8.encode(jsonEncode({'version': 3, 'tables': {}})),
         ),
       ),
       throwsA(isA<BackupException>()),

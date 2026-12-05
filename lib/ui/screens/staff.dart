@@ -2,17 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/auth_logic.dart';
 import '../../core/permissions.dart';
-import '../../data/auth_service.dart';
 import '../../data/store.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'activity_log.dart';
 
-/// Staff management. Only Owner and Manager may open the edit
-/// dialog; the list and the permission matrix are readable by
-/// staff, but every change goes through the service layer, which
-/// also enforces the account limit of the active plan.
+/// Staff management. There is no login: the app opens straight
+/// to the cashier. Staff rows exist so PIN approvals can tell
+/// who approved, and so the permission matrix documents what
+/// each role may do. A staff row needs only a name, a role, and
+/// an optional PIN; the PIN is only asked for approvals.
 class StaffPage extends ConsumerStatefulWidget {
   const StaffPage({super.key});
   @override
@@ -27,10 +27,6 @@ class _StaffPageState extends ConsumerState<StaffPage> {
     final name = TextEditingController(
       text: existing?['name'] as String? ?? '',
     );
-    final email = TextEditingController(
-      text: existing?['email'] as String? ?? '',
-    );
-    final password = TextEditingController();
     final pin = TextEditingController();
     var role = existing?['role'] as String? ?? 'cashier';
     var active = (existing?['is_active'] as int? ?? 1) == 1;
@@ -49,12 +45,6 @@ class _StaffPageState extends ConsumerState<StaffPage> {
                 TextField(
                   controller: name,
                   decoration: const InputDecoration(labelText: 'Nama'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: email,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(labelText: 'Email'),
                 ),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
@@ -90,30 +80,20 @@ class _StaffPageState extends ConsumerState<StaffPage> {
                 ),
                 const SizedBox(height: 8),
                 TextField(
-                  controller: password,
-                  obscureText: true,
-                  decoration: InputDecoration(
-                    labelText: isNew
-                        ? 'Kata sandi (minimal 6 karakter)'
-                        : 'Kata sandi baru (kosongkan bila tidak diubah)',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
                   controller: pin,
                   keyboardType: TextInputType.number,
                   obscureText: true,
                   maxLength: 6,
                   decoration: InputDecoration(
                     labelText: isNew
-                        ? 'PIN (4 sampai 6 angka)'
-                        : 'PIN baru (kosongkan bila tidak diubah)',
+                        ? 'PIN persetujuan (4 sampai 6 angka, boleh kosong)'
+                        : 'PIN persetujuan baru (kosongkan bila tidak diubah)',
                     counterText: '',
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Kata sandi dan PIN disimpan dalam bentuk yang tidak bisa dibaca langsung.',
+                  'PIN hanya dipakai untuk menyetujui diskon, retur, dan pembatalan. PIN disimpan dalam bentuk yang tidak bisa dibaca langsung.',
                   style: TextStyle(
                     color: RanTheme.mutedOf(context),
                     fontSize: 12,
@@ -122,7 +102,7 @@ class _StaffPageState extends ConsumerState<StaffPage> {
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Akun aktif'),
-                  subtitle: const Text('Akun nonaktif tidak bisa masuk.'),
+                  subtitle: const Text('Akun nonaktif tidak bisa menyetujui.'),
                   value: active,
                   onChanged: (v) => setDlg(() => active = v),
                 ),
@@ -143,20 +123,8 @@ class _StaffPageState extends ConsumerState<StaffPage> {
       ),
     );
     if (ok != true || !mounted) return;
-    if (name.text.trim().isEmpty || email.text.trim().isEmpty) {
-      showPlainMessage(context, 'Isi nama dan email dulu.');
-      return;
-    }
-    if (isNew && !isValidPassword(password.text)) {
-      showPlainMessage(context, 'Kata sandi minimal 6 karakter.');
-      return;
-    }
-    if (password.text.isNotEmpty && !isValidPassword(password.text)) {
-      showPlainMessage(context, 'Kata sandi minimal 6 karakter.');
-      return;
-    }
-    if (isNew && !isValidPin(pin.text.trim())) {
-      showPlainMessage(context, 'PIN harus 4 sampai 6 angka.');
+    if (name.text.trim().isEmpty) {
+      showPlainMessage(context, 'Isi nama dulu.');
       return;
     }
     if (pin.text.isNotEmpty && !isValidPin(pin.text.trim())) {
@@ -167,25 +135,14 @@ class _StaffPageState extends ConsumerState<StaffPage> {
     final row = <String, dynamic>{
       'id': id,
       'name': name.text.trim(),
-      'email': email.text.trim(),
       'role': role,
       'pin_hash': existing?['pin_hash'],
-      'password_hash': existing?['password_hash'],
       'outlet_id': outletId,
       'is_active': active ? 1 : 0,
-      'last_login_at': existing?['last_login_at'],
       'created_at': existing?['created_at'] ?? nowIso(),
-      'failed_attempts': existing?['failed_attempts'] ?? 0,
-      'locked_until': existing?['locked_until'],
     };
     if (pin.text.isNotEmpty) {
       row['pin_hash'] = hashCredentialHex(pin.text.trim(), id);
-    }
-    if (password.text.isNotEmpty) {
-      row['password_hash'] = hashCredentialHex(
-        password.text,
-        email.text.trim().toLowerCase(),
-      );
     }
     try {
       await pos.upsertStaff(row);
@@ -219,90 +176,6 @@ class _StaffPageState extends ConsumerState<StaffPage> {
     }
     ref.read(refreshProvider.notifier).state++;
     setState(() {});
-  }
-
-  Future<void> _changeOwnCredentials() async {
-    final session = ref.read(currentSessionProvider);
-    if (session == null) return;
-    final currentPin = TextEditingController();
-    final newPin = TextEditingController();
-    final currentPw = TextEditingController();
-    final newPw = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Ganti PIN dan kata sandi saya'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: currentPin,
-                keyboardType: TextInputType.number,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: 'PIN lama'),
-              ),
-              TextField(
-                controller: newPin,
-                keyboardType: TextInputType.number,
-                obscureText: true,
-                maxLength: 6,
-                decoration: const InputDecoration(
-                  labelText: 'PIN baru (4 sampai 6 angka)',
-                  counterText: '',
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: currentPw,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: 'Kata sandi lama'),
-              ),
-              TextField(
-                controller: newPw,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Kata sandi baru (minimal 6 karakter)',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Simpan'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    try {
-      if (newPin.text.isNotEmpty) {
-        await AuthService().changePin(
-          session.staffId,
-          currentPin.text.trim(),
-          newPin.text.trim(),
-        );
-      }
-      if (newPw.text.isNotEmpty) {
-        await AuthService().changePassword(
-          session.staffId,
-          session.email ?? '',
-          currentPw.text,
-          newPw.text,
-        );
-      }
-      if (mounted) {
-        showPlainMessage(context, 'PIN dan kata sandi diperbarui.');
-      }
-    } catch (e) {
-      if (mounted) showPlainMessage(context, e);
-    }
   }
 
   @override
@@ -348,14 +221,13 @@ class _StaffPageState extends ConsumerState<StaffPage> {
                   children: [
                     Text(
                       session == null
-                          ? 'Belum ada sesi masuk.'
-                          : 'Masuk sebagai ${session.name} (${roleLabel(session.role)}).',
+                          ? 'Aplikasi berjalan tanpa login.'
+                          : 'Operator: ${session.name} (${roleLabel(session.role)}).',
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
-                    const SizedBox(height: 8),
-                    OutlinedButton(
-                      onPressed: _changeOwnCredentials,
-                      child: const Text('Ganti PIN dan kata sandi saya'),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Aplikasi langsung membuka kasir tanpa login. PIN hanya dipakai untuk persetujuan diskon, retur, dan pembatalan. Bila belum ada PIN pemilik atau manager, persetujuan berjalan tanpa PIN.',
                     ),
                   ],
                 ),
@@ -403,7 +275,7 @@ class _StaffPageState extends ConsumerState<StaffPage> {
                 const EmptyState(
                   title: 'Belum ada karyawan',
                   hint:
-                      'Buat akun pemilik saat pertama memakai aplikasi, lalu tambah karyawan di sini.',
+                      'Tambah karyawan di sini bila perlu. PIN persetujuan bisa diatur per karyawan.',
                 )
               else
                 for (final s in list)
@@ -424,22 +296,9 @@ class _StaffPageState extends ConsumerState<StaffPage> {
                                   ),
                                 ),
                                 Text(
-                                  '${roleLabel(roleFromName(s['role'] as String?))} • ${s['email'] ?? ''}',
+                                  roleLabel(roleFromName(s['role'] as String?)),
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                                if ((s['locked_until'] as String?) != null)
-                                  Text(
-                                    lockoutMessage(
-                                      DateTime.tryParse(
-                                        s['locked_until'] as String,
-                                      ),
-                                      DateTime.now(),
-                                    ),
-                                    style: TextStyle(
-                                      color: RanTheme.dangerOf(context),
-                                      fontSize: 12,
-                                    ),
-                                  ),
                               ],
                             ),
                           ),

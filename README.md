@@ -1,7 +1,7 @@
 # RanPOS
 
-Point of sale, built with Flutter for Android. Version `2.0.0+20`:
-fully offline, no plans, no ads, no server. All business data is
+Point of sale, built with Flutter for Android. Version `2.1.0+21`:
+fully offline, no plans, no ads, no server, no login. All business data is
 stored in a local SQLite database on the phone, every feature is
 open, and the design is modern iOS-style frosted glass. An
 automatic backup runs at most once every 24 hours into the RanPOS
@@ -14,7 +14,7 @@ bright rim, large rounded corners, translucent app bars and a
 frosted bottom bar, in light and dark mode. No reference asset
 was copied; the code is original.
 
-## What works (v2.0.0)
+## What works (v2.1.0)
 
 - Dashboard: daily, weekly and monthly revenue, transaction count,
   profit and turnover, sales chart data from real sales, best
@@ -69,19 +69,17 @@ was copied; the code is original.
   preparing, ready and done stages and shareable kitchen
   tickets, simple recipes that reduce ingredient stock when
   recipe data exists.
-- Staff and access: app login gate, first-owner setup, email
-  and password sign-in against the local database, staff PIN
-  sign-in, staff accounts, PIN and password hashes, lockout
-  and login history stored locally (never in plain text),
-  Owner, Manager, Cashier and Stock Keeper roles, active and
-  inactive accounts, PIN and password change, temporary lock
-  after 5 failed attempts with remaining time shown, automatic
-  app lock after idle, sign out and switch user, cost and
-  finance visibility limits, Owner or Manager PIN approval
-  for price changes, large discounts, voids and returns,
-  activity log and login history readable by the Owner. A
-  forgotten password is reset with an Owner or Manager PIN
-  from the login screen; there is no reset email.
+- Staff and access: no login at all, the app opens straight
+  to the cashier. The operator is the owner staff row when one
+  exists, otherwise a built-in owner. Staff rows need only a
+  name, a role, and an optional PIN. Owner, Manager, Cashier
+  and Stock Keeper roles, active and inactive accounts, cost
+  and finance visibility limits, Owner or Manager PIN approval
+  for price changes, large discounts, voids and returns. A PIN
+  hash is never stored in plain text. When no Owner or Manager
+  has a PIN set, approvals pass without a PIN; setting a PIN
+  in the staff screen is what turns approval protection on.
+  Activity log readable by the Owner.
 - Receipts: configurable business name, address, phone, tax,
   transaction number, cashier, discounts and payment methods,
   reprint, WhatsApp, email and PDF. Bluetooth thermal printing
@@ -95,9 +93,8 @@ was copied; the code is original.
   There is no server, no sync queue, and no form in the app
   for backend details. The app works with no internet at all.
   SharedPreferences is used only for display preferences
-  (theme, language, lock time, last backup time) and the
-  remembered login email, never for business data or
-  credentials. PDF, Excel and CSV exports for sharing are
+  (theme, language, last backup time), never for business data
+  or credentials. PDF, Excel and CSV exports for sharing are
   kept; they are reports, not database storage.
 - Backup: at most once every 24 hours (checked at startup and
   when the app returns to the foreground) the whole database
@@ -106,7 +103,10 @@ was copied; the code is original.
   backups from Settings are never pruned. Settings also has
   restore from a backup file, which replaces all data after
   one confirmation. The backup file holds every table, so a
-  restore rebuilds the database exactly.
+  restore rebuilds the database exactly. Backup format
+  version 2 (v2.1.0): v2.0.0 backup files are not restored,
+  because the staff table no longer carries email, password,
+  and login columns.
 - Donation: Settings has a Saweria donation link
   (https://saweria.co/rafdev) that opens in the browser.
 - Settings: business profile, currency, tax, service charge,

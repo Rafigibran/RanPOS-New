@@ -328,10 +328,19 @@ Future<bool> confirmAction(
 /// Ask an Owner or Manager to approve with their PIN. Returns the
 /// approver name, or null when approval is declined or the PIN is
 /// wrong. The approver name is a name only, never a typed-in claim.
+/// When no Owner or Manager has a PIN set, approval protection
+/// was never turned on and the owner approves at once.
 Future<String?> requestApproval(
   BuildContext context, {
   required String reason,
 }) async {
+  // No approver PIN configured anywhere means approval
+  // protection was never turned on: the owner approves at once.
+  final hasPin = await AuthService().hasApproverPin();
+  if (!context.mounted) return null;
+  if (!hasPin) {
+    return 'Pemilik';
+  }
   final pin = TextEditingController();
   var wrong = false;
   final ok = await showDialog<bool>(

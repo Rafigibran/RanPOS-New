@@ -104,7 +104,6 @@ class Repository {
       'price_history',
       'stock_counts',
       'activity_log',
-      'login_attempts',
       'customer_payments',
       'outlet_prices',
       'bluetooth_printers',
