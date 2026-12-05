@@ -6,10 +6,9 @@
 # owner creates .github/workflows/flutter-ci.yml in the GitHub web UI
 # by pasting this exact file. After that, Actions runs on push.
 #
-# Supabase is required: SUPABASE_URL and SUPABASE_ANON_KEY come from
-# repository Secrets. When they are empty the build still succeeds
-# but the app shows only the setup screen and saves nothing.
-# Never put real keys in this file.
+# RanPOS is fully offline: all data lives in a local database on
+# the phone. The build needs no secrets at all except the release
+# signing key below. There is no server setup step.
 #
 # After the workflow runs, download the APK from the run's Artifacts
 # section (ranpos-apk). The APK is signed with the owner's fixed
@@ -105,16 +104,10 @@ jobs:
           } > android/key.properties
 
       - name: Build APK (release)
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-        run: flutter build apk --release --dart-define=SUPABASE_URL="$SUPABASE_URL" --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+        run: flutter build apk --release
 
       - name: Build web (release)
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-        run: flutter build web --release --dart-define=SUPABASE_URL="$SUPABASE_URL" --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+        run: flutter build web --release
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
