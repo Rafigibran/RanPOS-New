@@ -141,22 +141,14 @@ dan tabel karyawan belum bisa dibaca), jangan buat email baru:
 
 ## 6. Deploy fungsi server langganan (owner, bila siap)
 
-Fungsi di `supabase/functions/sakurupiah-create-subscription`
-adalah stub yang jujur sampai endpoint resmi diverifikasi.
-Langkah owner:
-
-1. Baca dokumen resmi penyedia pembayaran, catat endpoint
-   dan format request dan signature webhook yang benar.
-2. Set Edge Function Secrets di server:
-   `SAKURUPIAH_API_ID`, `SAKURUPIAH_API_KEY`,
-   `SAKURUPIAH_API_BASE` (endpoint resmi yang terverifikasi).
-3. Isi bagian TODO di fungsi dengan panggilan resmi tersebut,
-   deploy dengan `supabase functions deploy sakurupiah-create-subscription`.
-4. Uji upgrade paket STARTER dari layar Paket dan Langganan.
-   Sampai fungsi mengembalikan payment URL, aplikasi
-   menampilkan pesan setup, bukan sukses palsu.
-5. Webhook di `supabase/functions/sakurupiah-webhook` juga stub
-   sampai skema HMAC resmi diverifikasi dan diimplementasikan.
+Pembayaran paket memakai payment gateway lewat Edge Function
+`sekalipay-payment`. Langkah owner ada di
+`docs/sekalipay-setup.md`: akun merchant dan verifikasi, mode
+Enhanced HMAC, Edge Function Secrets, deploy tempelan satu file,
+webhook dan Return URL, lalu uji sandbox dan satu pembayaran
+nyata. Sampai fungsi ter-deploy dan kunci terisi, aplikasi
+mencatat paket sebagai tertunda dan pemilik mengaktifkannya
+dengan PIN setelah menerima pembayaran di luar aplikasi.
 
 ## 7. Instal dan uji di HP
 

@@ -156,10 +156,9 @@ returned, record a pending subscription, and activate with
 the Owner PIN after payment is confirmed outside the app.
 No fake success is ever shown. Until the server function is
 ready, the app shows a plain message and the owner-activation
-steps. Upgrade calls the server function for the payment
-provider. See `docs/sakurupiah-setup.md`. The function is a
-stub until the official endpoint is verified by the owner,
-and live payment is not verified.
+steps. Upgrade calls the server function, which creates the
+invoice through the payment gateway and activates the plan on
+confirmation. See `docs/sekalipay-setup.md`.
 
 ## Deferred, honestly not included
 

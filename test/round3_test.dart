@@ -281,6 +281,16 @@ void main() {
         'supabase_backup.dart',
         'sync_service.dart',
         'db.dart',
+        'SakuRupiahService',
+        'sakurupiah',
+        'sakurupiah_service',
+        'sakurupiah-create',
+        'sakurupiah-webhook',
+        'QrisService',
+        'qris_service',
+        'qris_payment',
+        'dana-qris',
+        'dana_qris',
       ];
       final hits = <String>[];
       final libDir = Directory('lib');

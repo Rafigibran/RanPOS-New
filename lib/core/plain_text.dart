@@ -90,6 +90,7 @@ const List<String> bannedUiWords = [
   'idempotency',
   'sync_status',
   'SakuRupiah',
+  'SekaliPay',
   'RLS',
   'Exception:',
   'PlatformException',

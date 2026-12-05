@@ -295,6 +295,7 @@ void main() {
         'idempotency',
         'sync_status',
         'sakurupiah',
+        'sekalipay',
         'platformexception',
         'sqflite',
         'fase 1',

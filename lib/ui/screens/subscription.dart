@@ -3,22 +3,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/money.dart';
 import '../../core/permissions.dart';
 import '../../core/plans.dart';
-import '../../data/qris_service.dart';
-import '../../data/sakurupiah_service.dart';
-import 'qris_payment.dart';
+import '../../data/sekalipay_service.dart';
+import '../../data/supabase_config.dart';
+import 'sekalipay_payment.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
 /// Subscription plans with visible usage counters and plan-limit
-/// enforcement. Upgrade flow: choose a plan, show a dynamic QRIS
-/// code for the plan price, record a pending subscription when the
-/// user confirms payment, and activate only after the owner
-/// confirms payment outside the app with an Owner or Manager PIN.
-/// When the QRIS service is unavailable, choosing a plan records
-/// it as pending right away so the owner can still activate it
-/// with a PIN. No fake success is ever shown: until activation,
-/// the old plan stays active.
+/// enforcement. Upgrade flow: choose a plan, create an invoice
+/// through the payment gateway, record it as pending, and activate
+/// only after the payment is confirmed, either by the gateway
+/// webhook or by checking the invoice status. When the gateway is
+/// unavailable, choosing a plan records it as pending right away
+/// so the owner can still activate it with a PIN after receiving
+/// the payment outside the app. No fake success is ever shown:
+/// until activation, the old plan stays active.
 class SubscriptionPage extends ConsumerStatefulWidget {
   const SubscriptionPage({super.key});
   @override
@@ -30,29 +30,40 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
 
   Future<void> _upgrade(PlanId plan) async {
     if (plan == PlanId.free) return;
-    setState(() => _busy = true);
-    try {
-      final qr = await QrisService().createQris(plan);
-      if (!mounted) return;
-      final paid = await showQrisPaymentDialog(
+    final session = ref.read(currentSessionProvider);
+    final business = await ref.read(businessProvider.future);
+    if (!mounted) return;
+    final name = session?.name ?? (business?['name'] as String? ?? 'Pelanggan');
+    final email =
+        session?.email ?? SupabaseConfig.client?.auth.currentUser?.email ?? '';
+    final phone = (business?['phone'] as String? ?? '').trim();
+    if (!email.contains('@')) {
+      showPlainMessage(
         context,
-        plan: plan,
-        qris: qr.qris,
-        amount: qr.amount,
-        reference: qr.reference,
+        'Email akun belum tersedia. Masuk ulang, lalu coba lagi.',
       );
-      if (paid != true || !mounted) return;
+      return;
+    }
+    if (phone.isEmpty) {
+      showPlainMessage(
+        context,
+        'Nomor HP usaha belum diisi. Isi di Pengaturan, lalu coba lagi.',
+      );
+      return;
+    }
+    setState(() => _busy = true);
+    final service = SekaliPayService();
+    try {
+      final reference = service.newMerchantRefId(plan);
+      final invoice = await service.createInvoice(
+        plan: plan,
+        merchantRefId: reference,
+        customerName: name,
+        customerEmail: email,
+        customerPhone: phone,
+      );
       try {
-        await ref
-            .read(posProvider)
-            .recordPendingSubscription(plan, qr.reference);
-        ref.read(refreshProvider.notifier).state++;
-        if (mounted) {
-          showPlainMessage(
-            context,
-            'Pembayaran dicatat sebagai tertunda. Minta pemilik mengaktifkan paket ${planName(plan)} dengan PIN setelah pembayaran dikonfirmasi.',
-          );
-        }
+        await ref.read(posProvider).recordPendingSubscription(plan, reference);
       } catch (_) {
         if (mounted) {
           showPlainMessage(
@@ -60,9 +71,31 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
             'Pembayaran tidak bisa dicatat. Periksa koneksi internet, lalu coba lagi.',
           );
         }
+        return;
       }
-    } on PaymentServiceUnavailable {
-      // The payment link cannot be created, so record the plan as
+      if (!mounted) return;
+      final paid = await showSekaliPayPaymentDialog(
+        context,
+        plan: plan,
+        invoice: invoice,
+      );
+      if (paid != true || !mounted) return;
+      final result = await service.checkStatus(reference);
+      ref.read(refreshProvider.notifier).state++;
+      if (!mounted) return;
+      if (result.paid) {
+        showPlainMessage(
+          context,
+          'Pembayaran diterima. Paket ${planName(plan)} sudah aktif.',
+        );
+      } else {
+        showPlainMessage(
+          context,
+          'Pembayaran belum diterima. Bila sudah membayar, tunggu sebentar lalu tekan Periksa status pembayaran di halaman ini.',
+        );
+      }
+    } on SekaliPayUnavailable {
+      // The invoice cannot be created, so record the plan as
       // pending instead of dead-ending. The owner receives the
       // payment outside the app and activates the plan with a PIN
       // from the pending card below. The old plan stays active
@@ -73,7 +106,7 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
         if (mounted) {
           showPlainMessage(
             context,
-            'Tautan pembayaran otomatis belum tersedia. Paket ${planName(plan)} dicatat sebagai tertunda. Terima pembayaran di luar aplikasi, lalu minta pemilik mengaktifkan paket dengan PIN di halaman ini.',
+            'Layanan pembayaran belum tersedia. Paket ${planName(plan)} dicatat sebagai tertunda. Terima pembayaran di luar aplikasi, lalu minta pemilik mengaktifkan paket dengan PIN di halaman ini.',
           );
         }
       } catch (_) {
@@ -84,6 +117,29 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
           );
         }
       }
+    } catch (e) {
+      if (mounted) showPlainMessage(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _checkPendingPayment(String reference) async {
+    setState(() => _busy = true);
+    try {
+      final result = await SekaliPayService().checkStatus(reference);
+      ref.read(refreshProvider.notifier).state++;
+      if (!mounted) return;
+      if (result.paid) {
+        showPlainMessage(context, 'Pembayaran diterima. Paket sudah aktif.');
+      } else {
+        showPlainMessage(
+          context,
+          'Pembayaran belum diterima. Bila sudah membayar, tunggu sebentar lalu periksa lagi.',
+        );
+      }
+    } on SekaliPayUnavailable catch (e) {
+      if (mounted) showPlainMessage(context, e.message);
     } catch (e) {
       if (mounted) showPlainMessage(context, e);
     } finally {
@@ -214,6 +270,21 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
                           child: const Text('Aktifkan paket (PIN pemilik)'),
                         ),
                       ),
+                      if (sub?['external_ref'] != null &&
+                          sub!['external_ref'] != 'owner-activated') ...[
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton(
+                            onPressed: _busy
+                                ? null
+                                : () => _checkPendingPayment(
+                                    sub['external_ref'] as String,
+                                  ),
+                            child: const Text('Periksa status pembayaran'),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

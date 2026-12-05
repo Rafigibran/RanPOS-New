@@ -2,24 +2,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ranpos/core/plans.dart';
 import 'package:ranpos/data/memory_store.dart';
 import 'package:ranpos/data/pos_service.dart';
-import 'package:ranpos/data/sakurupiah_service.dart';
+import 'package:ranpos/data/sekalipay_service.dart';
 
 /// Round 6: when the payment service is unavailable (not deployed
-/// or the honest stub), choosing a plan must record it as pending
-/// so the owner can activate it with a PIN, instead of dead-ending
-/// on a message. The old plan stays active until activation.
+/// or the gateway credentials not set), choosing a plan must record
+/// it as pending so the owner can activate it with a PIN, instead
+/// of dead-ending on a message. The old plan stays active until
+/// activation.
 void main() {
   group('payment service unavailability', () {
     test('404 and 501 mean unavailable, other statuses do not', () {
-      expect(paymentServiceUnavailableStatus(404), isTrue);
-      expect(paymentServiceUnavailableStatus(501), isTrue);
-      expect(paymentServiceUnavailableStatus(200), isFalse);
-      expect(paymentServiceUnavailableStatus(400), isFalse);
-      expect(paymentServiceUnavailableStatus(500), isFalse);
+      expect(gatewayUnavailableStatus(404), isTrue);
+      expect(gatewayUnavailableStatus(501), isTrue);
+      expect(gatewayUnavailableStatus(200), isFalse);
+      expect(gatewayUnavailableStatus(400), isFalse);
+      expect(gatewayUnavailableStatus(500), isFalse);
     });
 
     test('the typed exception carries its message', () {
-      const error = PaymentServiceUnavailable('Layanan belum siap.');
+      const error = SekaliPayUnavailable('Layanan belum siap.');
       expect(error.toString(), 'Layanan belum siap.');
       expect(error, isA<Exception>());
     });
