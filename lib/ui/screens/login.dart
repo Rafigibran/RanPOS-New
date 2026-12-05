@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/auth_logic.dart';
 import '../../core/permissions.dart';
 import '../../core/plain_text.dart';
+import '../../core/remembered_email.dart';
 import '../../data/auth_service.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
@@ -61,6 +62,18 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           (await SharedPreferences.getInstance()).getBool('ranpos_has_owner') ??
           false;
     } catch (_) {}
+    // Remember only the email address from the last successful
+    // email sign-in, so the next visit only asks for the password.
+    // Passwords and PINs are never stored here.
+    try {
+      final lastEmail = await loadRememberedEmail();
+      if (mounted &&
+          _email.text.isEmpty &&
+          lastEmail != null &&
+          lastEmail.isNotEmpty) {
+        _email.text = lastEmail;
+      }
+    } catch (_) {}
     try {
       final has = await AuthService().hasAnyStaff;
       if (mounted) {
@@ -91,6 +104,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         true,
       );
     } catch (_) {}
+  }
+
+  Future<void> _rememberEmail() async {
+    await saveRememberedEmail(_email.text.trim());
   }
 
   /// Sign-in form when the user asked for it, the app is locked,
@@ -150,6 +167,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         'service_percent': 0,
       });
       await _markOwnerKnown();
+      await _rememberEmail();
       _setSession(result.staff);
       if (result.recovered && mounted) {
         showPlainMessage(context, 'Akun lama dipakai lagi. Kamu sudah masuk.');
@@ -191,6 +209,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         _password.text,
       );
       await _markOwnerKnown();
+      await _rememberEmail();
       _setSession(staff);
     } catch (e) {
       if (mounted) {
@@ -295,7 +314,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         setState(() => _error = null);
         showPlainMessage(
           context,
-          'Tautan pemulihan sudah dikirim ke email kamu. Periksa kotak masuk.',
+          'Tautan pemulihan dikirim ke email kamu. Buka tautan itu, isi kata sandi baru di halaman yang terbuka, lalu masuk lagi di sini.',
         );
       }
     } catch (e) {
@@ -463,7 +482,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               child: const Text('Buat atau pulihkan akun pemilik'),
             ),
             Text(
-              'Akun terkunci selama 5 menit setelah 5 kali gagal. Bila lupa PIN atau kata sandi, hubungi pemilik usaha.',
+              'Akun terkunci selama 5 menit setelah 5 kali gagal. Bila lupa PIN, hubungi pemilik usaha.',
               style: TextStyle(color: RanTheme.mutedOf(context), fontSize: 12),
             ),
           ],

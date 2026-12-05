@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/auth_logic.dart';
+import '../core/env_config.dart';
 import '../core/permissions.dart';
 import 'store.dart';
 import 'supabase_config.dart';
@@ -245,7 +246,7 @@ class AuthService {
         canResendConfirmation: kind == AuthFailureKind.emailNotConfirmed,
       );
     }
-    final local = await _staffByEmail(trimmedEmail);
+    var local = await _staffByEmail(trimmedEmail);
     if (local == null) {
       // The email account signed in, but no staff row exists for
       // it. This is the orphan case: the owner must recover it
@@ -260,12 +261,22 @@ class AuthService {
         'Akun email kamu sudah masuk, tetapi data pemilik belum ada. Isi form buat akun pemilik dengan email dan kata sandi yang sama untuk memulihkannya.',
       );
     }
-    return _checkCredential(
-      local,
-      hashCredentialHex(password, trimmedEmail.toLowerCase()),
-      'password_hash',
-      trimmedEmail,
-    );
+    // Supabase Auth just proved this password is current, so a
+    // stale local hash must not block the sign-in. This happens
+    // after a password reset through the recovery page on the
+    // owner's domain, which changes the Supabase password only.
+    // The stored hash is synced to the proven password; lockout
+    // and active checks in _checkCredential still apply.
+    final provenHash = hashCredentialHex(password, trimmedEmail.toLowerCase());
+    if (local['password_hash'] != provenHash) {
+      try {
+        await _store.update('staff_users', local['id'] as String, {
+          'password_hash': provenHash,
+        });
+      } catch (_) {}
+      local = {...local, 'password_hash': provenHash};
+    }
+    return _checkCredential(local, provenHash, 'password_hash', trimmedEmail);
   }
 
   /// Sends another signup confirmation email. Only offered when
@@ -428,6 +439,24 @@ class AuthService {
     if (current == null || current != expected) {
       throw Exception('Kata sandi lama salah.');
     }
+    // Change the Supabase Auth password first, while the session
+    // that proved the old password is active. Changing only the
+    // local hash would leave the two out of step and the next
+    // email sign-in would fail. When there is no live session,
+    // keep the previous local-only behavior.
+    final client = SupabaseConfig.client;
+    final sessionUser = client?.auth.currentUser;
+    if (client != null &&
+        sessionUser != null &&
+        sessionUser.email?.toLowerCase() == email.trim().toLowerCase()) {
+      try {
+        await client.auth.updateUser(UserAttributes(password: newPassword));
+      } catch (_) {
+        throw Exception(
+          'Kata sandi belum bisa diubah. Periksa koneksi internet, lalu coba lagi.',
+        );
+      }
+    }
     await _store.update('staff_users', staffId, {
       'password_hash': hashCredentialHex(
         newPassword,
@@ -444,7 +473,14 @@ class AuthService {
       );
     }
     try {
-      await client.auth.resetPasswordForEmail(email.trim());
+      // The link in the email opens the reset page on the owner's
+      // own domain, where the new password is set. That page must
+      // be allowlisted in the Supabase dashboard under
+      // Authentication, URL Configuration, Redirect URLs.
+      await client.auth.resetPasswordForEmail(
+        email.trim(),
+        redirectTo: passwordResetRedirectUrl,
+      );
     } catch (_) {
       throw Exception('Gagal mengirim email pemulihan. Coba lagi nanti.');
     }

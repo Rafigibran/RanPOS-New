@@ -15,3 +15,14 @@ const String supabaseAnonKey = String.fromEnvironment(
 
 bool get supabaseConfigured =>
     supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
+
+/// Where a password recovery email sends the user. The default is
+/// the reset page hosted on the owner's own domain. Override it
+/// with --dart-define PASSWORD_RESET_URL when the page lives
+/// elsewhere. The exact URL must also be allowlisted in the
+/// Supabase dashboard under Authentication, URL Configuration,
+/// Redirect URLs, or Supabase ignores it.
+const String passwordResetRedirectUrl = String.fromEnvironment(
+  'PASSWORD_RESET_URL',
+  defaultValue: 'https://ranpos.biz.id/reset-password.html',
+);
