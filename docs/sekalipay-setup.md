@@ -36,9 +36,10 @@ Nama secret yang dibaca fungsi `sekalipay-payment`:
 
 - `SEKALIPAY_API_KEY`: API key dari dasbor.
 - `SEKALIPAY_SECRET_KEY`: secret key dari dasbor.
-- `SUPABASE_SERVICE_ROLE_KEY`: service role key proyek Supabase,
-  dipakai fungsi untuk mengaktifkan paket setelah pembayaran
-  terkonfirmasi. Secret ini juga tidak boleh dikirim lewat chat.
+
+`SUPABASE_SERVICE_ROLE_KEY` tidak perlu diisi manual. Kunci itu
+sudah tersedia otomatis di semua Edge Function dengan nama yang
+sama, dan dasbor menolak nama secret yang berawalan `SUPABASE_`.
 
 Opsional:
 

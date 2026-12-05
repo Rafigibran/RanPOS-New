@@ -4,12 +4,24 @@ import 'dart:math';
 import 'package:http/http.dart' as http;
 import '../core/env_config.dart';
 import '../core/plans.dart';
+import 'supabase_config.dart';
 
 /// Calls the owner-deployed Supabase Edge Function
 /// sekalipay-payment, which holds the payment gateway credentials
 /// as server secrets and signs every gateway request server-side.
 /// The Flutter app never sees the API key or the secret key, and
 /// never talks to the gateway directly.
+///
+/// The function verifies the caller's Supabase user JWT before it
+/// does anything, so the Authorization header must carry the live
+/// session access token. The anon key only goes in the `apikey`
+/// header. Sending the anon key as the Bearer token does not work:
+/// the function checks the token against the Auth user endpoint,
+/// which rejects anything that is not a user session, and every
+/// call then fails as unauthorized. (The Firebase sync function
+/// takes the anon key as its Bearer token because it verifies a
+/// Firebase ID token from the request body instead; that pattern
+/// does not apply here.)
 ///
 /// The function is the only place that knows the gateway. When it
 /// is not deployed yet, or the gateway credentials are not set,
@@ -148,14 +160,23 @@ class SekaliPayInvoice {
 }
 
 class SekaliPayService {
-  SekaliPayService({http.Client? client, Uri? functionUrl, String? anonKey})
-    : _client = client ?? http.Client(),
-      _functionUrl = functionUrl,
-      _anonKey = anonKey;
+  SekaliPayService({
+    http.Client? client,
+    Uri? functionUrl,
+    String? anonKey,
+    String? Function()? accessToken,
+  }) : _client = client ?? http.Client(),
+       _functionUrl = functionUrl,
+       _anonKey = anonKey,
+       _accessToken = accessToken ?? _liveAccessToken;
 
   final http.Client _client;
   final Uri? _functionUrl;
   final String? _anonKey;
+  final String? Function() _accessToken;
+
+  static String? _liveAccessToken() =>
+      SupabaseConfig.client?.auth.currentSession?.accessToken;
 
   static const _timeout = Duration(seconds: 30);
 
@@ -191,6 +212,15 @@ class SekaliPayService {
   Future<Map<String, dynamic>> _post(Map<String, dynamic> body) async {
     final target = _target;
     final auth = _auth;
+    // The function rejects anything that is not a user session
+    // token, so a missing session is a plain session error before
+    // any request is sent.
+    final token = _accessToken();
+    if (token == null || token.isEmpty) {
+      throw const SekaliPayError(
+        'Sesi sudah berakhir. Masuk ulang, lalu coba lagi.',
+      );
+    }
     http.Response res;
     try {
       res = await _client
@@ -198,7 +228,7 @@ class SekaliPayService {
             target,
             headers: {
               'apikey': auth,
-              'Authorization': 'Bearer $auth',
+              'Authorization': 'Bearer $token',
               'Content-Type': 'application/json',
             },
             body: jsonEncode(body),
@@ -212,7 +242,7 @@ class SekaliPayService {
             target,
             headers: {
               'apikey': auth,
-              'Authorization': 'Bearer $auth',
+              'Authorization': 'Bearer $token',
               'Content-Type': 'application/json',
             },
             body: jsonEncode(body),

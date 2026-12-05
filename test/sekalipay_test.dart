@@ -22,6 +22,7 @@ void main() {
       client: MockClient(handler),
       functionUrl: functionUrl,
       anonKey: 'anon',
+      accessToken: () => 'user-jwt',
     );
   }
 
@@ -230,6 +231,7 @@ void main() {
           }),
           functionUrl: functionUrl,
           anonKey: 'anon',
+          accessToken: () => 'user-jwt',
         );
         final invoice = await service.createInvoice(
           plan: PlanId.starter,
@@ -306,6 +308,59 @@ void main() {
       }
       expect(first, contains('STARTER'));
       expect(business, contains('BUSINESS'));
+    });
+  });
+
+  group('caller authentication', () {
+    test('sends the session token, not the anon key, as Bearer', () async {
+      var authorization = '';
+      var apikey = '';
+      final service = serviceWith((req) async {
+        authorization = req.headers['authorization'] ?? '';
+        apikey = req.headers['apikey'] ?? '';
+        return http.Response(jsonEncode(invoiceJson()), 200);
+      });
+      await service.createInvoice(
+        plan: PlanId.starter,
+        merchantRefId: 'RANPOS-STARTER-1-AB12',
+        customerName: 'Pemilik',
+        customerEmail: 'pemilik@contoh.id',
+        customerPhone: '081200000000',
+      );
+      // The function verifies the caller against the Auth user
+      // endpoint, which only accepts a user session token.
+      expect(authorization, 'Bearer user-jwt');
+      expect(apikey, 'anon');
+    });
+
+    test('a missing session is a session error with no request', () async {
+      var calls = 0;
+      final service = SekaliPayService(
+        client: MockClient((_) async {
+          calls++;
+          return http.Response(jsonEncode(invoiceJson()), 200);
+        }),
+        functionUrl: functionUrl,
+        anonKey: 'anon',
+        accessToken: () => null,
+      );
+      await expectLater(
+        service.createInvoice(
+          plan: PlanId.starter,
+          merchantRefId: 'RANPOS-STARTER-1-AB12',
+          customerName: 'Pemilik',
+          customerEmail: 'pemilik@contoh.id',
+          customerPhone: '081200000000',
+        ),
+        throwsA(
+          isA<SekaliPayError>().having(
+            (e) => e.message,
+            'message',
+            contains('Sesi sudah berakhir'),
+          ),
+        ),
+      );
+      expect(calls, 0);
     });
   });
 }
