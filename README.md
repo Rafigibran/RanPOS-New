@@ -1,6 +1,6 @@
 # RanPOS
 
-Point of sale, built with Flutter for Android. Version `2.5.0+26`:
+Point of sale, built with Flutter for Android. Version `2.6.1+27`:
 fully offline, no plans, no ads, no server, no login. All business data is
 stored in a local SQLite database on the phone, every feature is
 open, and the design is modern iOS-style frosted glass, dark by
@@ -14,7 +14,7 @@ bright rim, large rounded corners, translucent app bars and a
 frosted bottom bar, in light and dark mode. No reference asset
 was copied; the code is original.
 
-## What works (v2.5.0)
+## What works (v2.6.1)
 
 - Dashboard: daily, weekly and monthly revenue, transaction count,
   profit and turnover, sales chart data from real sales, best
@@ -37,8 +37,10 @@ was copied; the code is original.
 - App updates: on every launch the app quietly checks the
   latest GitHub release of Rafigibran/RanPOS-New. When the
   phone is online and a newer release carries an APK file, a
-  dialog offers it and Download starts the APK download
-  directly, never the release page. Offline, current, or a
+  dialog offers it. Download runs inside the app with a
+  progress bar, and the Install button hands the finished APK
+  to the Android installer, so the new version installs
+  without ever opening a browser. Offline, current, or a
   release without an APK, nothing appears. A manual
   "Periksa pembaruan" button lives in Settings.
 - First-run setup: on a fresh install the app asks for the

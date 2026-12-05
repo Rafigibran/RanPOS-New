@@ -12,6 +12,7 @@ import '../../data/update_check.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../update_dialog.dart';
+import '../update_download_dialog.dart';
 import '../widgets.dart';
 
 /// Donation page for RanPOS. Opens in the browser, never inside
@@ -184,17 +185,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       if (!mounted) return;
       switch (result.status) {
         case UpdateStatus.available:
-          await showUpdateDialog(
+          final download = await showUpdateDialog(
             context,
             release: result.release!,
             currentVersion: current,
-            onDownload: (url) async {
-              final uri = Uri.parse(url);
-              if (await canLaunchUrl(uri)) {
-                await launchUrl(uri, mode: LaunchMode.externalApplication);
-              }
-            },
           );
+          if (download && mounted) {
+            await showUpdateDownloadDialog(context, release: result.release!);
+          }
         case UpdateStatus.upToDate:
           showPlainMessage(context, 'Kamu memakai versi terbaru.');
         case UpdateStatus.noApk:

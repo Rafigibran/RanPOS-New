@@ -1,19 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../data/update_check.dart';
+import 'update_download_dialog.dart';
 
 /// The update dialog, in the same AlertDialog shape as the
-/// app's confirm dialogs. The Download action is injected so
-/// tests can observe it without opening a browser.
-Future<void> showUpdateDialog(
+/// app's confirm dialogs. Returns true when the user taps
+/// Download, false otherwise. Download opens the in-app
+/// download dialog; the browser is never involved.
+Future<bool> showUpdateDialog(
   BuildContext context, {
   required ReleaseInfo release,
   required String currentVersion,
-  required Future<void> Function(String url) onDownload,
-}) {
-  return showDialog<void>(
+}) async {
+  final download = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: const Text('Pembaruan tersedia'),
@@ -23,26 +23,17 @@ Future<void> showUpdateDialog(
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(ctx),
+          onPressed: () => Navigator.pop(ctx, false),
           child: const Text('Nanti'),
         ),
         ElevatedButton(
-          onPressed: () async {
-            Navigator.pop(ctx);
-            await onDownload(release.downloadUrl);
-          },
+          onPressed: () => Navigator.pop(ctx, true),
           child: const Text('Download'),
         ),
       ],
     ),
   );
-}
-
-Future<void> _openDownloadUrl(String url) async {
-  final uri = Uri.parse(url);
-  if (await canLaunchUrl(uri)) {
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
-  }
+  return download == true;
 }
 
 /// The installed version string in the same shape as a release
@@ -72,12 +63,14 @@ Future<void> maybeShowUpdateDialog(
         !context.mounted) {
       return;
     }
-    await showUpdateDialog(
+    final download = await showUpdateDialog(
       context,
       release: result.release!,
       currentVersion: current,
-      onDownload: _openDownloadUrl,
     );
+    if (download && context.mounted) {
+      await showUpdateDownloadDialog(context, release: result.release!);
+    }
   } catch (_) {
     // The update check must never disturb the cashier.
   }
