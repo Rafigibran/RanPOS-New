@@ -416,6 +416,43 @@ CREATE TABLE IF NOT EXISTS stock_counts (
   note TEXT,
   created_at TEXT
 )''',
+  '''
+CREATE TABLE IF NOT EXISTS debts (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL DEFAULT 'local-owner',
+  customer_id TEXT NOT NULL,
+  order_id TEXT NOT NULL,
+  total_minor INTEGER NOT NULL DEFAULT 0,
+  paid_minor INTEGER NOT NULL DEFAULT 0,
+  due_date TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at TEXT
+)''',
+  '''
+CREATE TABLE IF NOT EXISTS debt_payments (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL DEFAULT 'local-owner',
+  debt_id TEXT NOT NULL,
+  amount_minor INTEGER NOT NULL,
+  method TEXT NOT NULL,
+  note TEXT,
+  paid_at TEXT,
+  created_at TEXT
+)''',
+  '''
+CREATE TABLE IF NOT EXISTS reservations (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL DEFAULT 'local-owner',
+  table_id TEXT NOT NULL,
+  customer_name TEXT NOT NULL,
+  phone TEXT,
+  party_size INTEGER NOT NULL DEFAULT 2,
+  reserved_at TEXT NOT NULL,
+  duration_minutes INTEGER NOT NULL DEFAULT 120,
+  status TEXT NOT NULL DEFAULT 'booked',
+  note TEXT,
+  created_at TEXT
+)''',
   'CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_owner_display ON sales(owner_id, display_number)',
   'CREATE UNIQUE INDEX IF NOT EXISTS uq_purchase_orders_owner_number ON purchase_orders(owner_id, number)',
   'CREATE UNIQUE INDEX IF NOT EXISTS uq_promos_owner_code ON promos(owner_id, code)',
@@ -432,6 +469,11 @@ CREATE TABLE IF NOT EXISTS stock_counts (
   'CREATE INDEX IF NOT EXISTS idx_purchase_items_po ON purchase_items(purchase_order_id)',
   'CREATE INDEX IF NOT EXISTS idx_cash_movements_shift ON cash_movements(shift_id)',
   'CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_log(created_at)',
+  'CREATE INDEX IF NOT EXISTS idx_debts_customer ON debts(customer_id)',
+  'CREATE INDEX IF NOT EXISTS idx_debts_order ON debts(order_id)',
+  'CREATE INDEX IF NOT EXISTS idx_debt_payments_debt ON debt_payments(debt_id)',
+  'CREATE INDEX IF NOT EXISTS idx_reservations_table ON reservations(table_id)',
+  'CREATE INDEX IF NOT EXISTS idx_reservations_time ON reservations(reserved_at)',
 ];
 
 /// Every table the backup dump and restore cover, in creation
@@ -473,4 +515,7 @@ const List<String> backupTables = [
   'held_sales',
   'price_history',
   'stock_counts',
+  'debts',
+  'debt_payments',
+  'reservations',
 ];

@@ -3,6 +3,7 @@ import 'package:excel/excel.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import '../core/money.dart';
+import '../core/receipt.dart';
 import 'external_storage.dart';
 
 /// Real file exports: PDF receipts and finance reports, and Excel
@@ -50,6 +51,8 @@ class ExportService {
     String dateStr = '',
     String numberFormat = 'id',
     String logoPath = '',
+    List<Map<String, dynamic>> payments = const [],
+    int debtRemaining = 0,
   }) async {
     String m(int v) =>
         formatMoneyWithStyle(v, currencyCode, currencySymbol, numberFormat);
@@ -106,6 +109,11 @@ class ExportService {
               'TOTAL: ${m(total)}',
               style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
             ),
+            for (final payment in payments)
+              pw.Text(
+                '${paymentMethodLabel(payment['method'] as String? ?? '')}: ${m((payment['amount_minor'] as int?) ?? 0)}',
+              ),
+            if (debtRemaining > 0) pw.Text('Sisa hutang: ${m(debtRemaining)}'),
             if (footer.isNotEmpty) ...[
               pw.SizedBox(height: 12),
               pw.Text(footer),

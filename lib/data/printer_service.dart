@@ -1,8 +1,74 @@
 import 'package:flutter/foundation.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
+import '../core/money.dart';
 import '../core/receipt.dart';
 import 'store.dart';
 import 'pos_service.dart';
+
+/// Text lines of a product label: name, price, and the barcode
+/// number when the product has one. The barcode number is
+/// printed as text even when the barcode graphic below it is
+/// printed too, so the number stays readable when a scanner
+/// cannot read the graphic.
+String buildLabelText({
+  required String name,
+  required int priceMinor,
+  required String code,
+  required String symbol,
+  String? barcode,
+  String numberFormat = 'id',
+}) {
+  final lines = [
+    name,
+    formatMoneyWithStyle(priceMinor, code, symbol, numberFormat),
+  ];
+  final number = (barcode ?? '').trim();
+  if (number.isNotEmpty) lines.add(number);
+  return lines.join('\n');
+}
+
+/// ESC/POS bytes for a Code 128 barcode graphic: init, bar
+/// height and width, human readable text below the bars, then
+/// the GS k command with a correct length byte, Code 128-B
+/// start, data, checksum, and stop. Returns null when the data
+/// cannot be a Code 128-B barcode: empty, longer than 30
+/// characters, or holding characters outside printable ASCII.
+/// Callers fall back to the barcode number as text in that
+/// case. Untested on a real printer: the bytes follow the
+/// ESC/POS command set, but no printer here has printed them.
+List<int>? code128Bytes(String data) {
+  if (data.isEmpty || data.length > 30) return null;
+  final units = data.codeUnits;
+  if (units.any((u) => u < 32 || u > 126)) return null;
+  final body = <int>[104];
+  var checksum = 104;
+  for (var i = 0; i < units.length; i++) {
+    final value = units[i] - 32;
+    body.add(units[i]);
+    checksum += (i + 1) * value;
+  }
+  body.add(checksum % 103);
+  body.add(106);
+  return [
+    0x1B,
+    0x40,
+    0x1D,
+    0x68,
+    100,
+    0x1D,
+    0x77,
+    2,
+    0x1D,
+    0x48,
+    2,
+    0x1D,
+    0x6B,
+    73,
+    body.length,
+    ...body,
+    0x0A,
+  ];
+}
 
 /// Real Bluetooth thermal printing through the device Bluetooth
 /// stack. Every call returns a plain result and never claims a
@@ -151,6 +217,63 @@ class BluetoothPrinterService {
       return const PrinterResult(
         false,
         'Struk gagal dicetak. Coba cetak ulang dari halaman Pesanan.',
+      );
+    }
+  }
+
+  /// Print one product label: name and price as text, then the
+  /// Code 128 barcode graphic when the barcode number can be
+  /// one. Products without a barcode get the text lines only.
+  /// The barcode graphic is untested on a real printer.
+  Future<PrinterResult> printProductLabel({
+    required String name,
+    required int priceMinor,
+    required String code,
+    required String symbol,
+    String? barcode,
+    String numberFormat = 'id',
+  }) async {
+    final status = await checkStatus();
+    if (!status.ok) return status;
+    try {
+      final text = buildLabelText(
+        name: name,
+        priceMinor: priceMinor,
+        code: code,
+        symbol: symbol,
+        barcode: barcode,
+        numberFormat: numberFormat,
+      );
+      for (final line in text.split('\n')) {
+        final ok = await PrintBluetoothThermal.writeString(
+          printText: PrintTextSize(size: 2, text: '$line\n'),
+        ).timeout(const Duration(seconds: 15));
+        if (!ok) {
+          return const PrinterResult(
+            false,
+            'Printer tidak menerima label. Periksa kertas dan koneksi, lalu coba lagi.',
+          );
+        }
+      }
+      final barcodeBytes = barcode == null
+          ? null
+          : code128Bytes(barcode.trim());
+      if (barcodeBytes != null) {
+        final ok = await PrintBluetoothThermal.writeBytes(
+          barcodeBytes,
+        ).timeout(const Duration(seconds: 15));
+        if (!ok) {
+          return const PrinterResult(
+            false,
+            'Printer tidak menerima barcode label. Periksa kertas dan koneksi, lalu coba lagi.',
+          );
+        }
+      }
+      return const PrinterResult(true, 'Label terkirim ke printer.');
+    } catch (_) {
+      return const PrinterResult(
+        false,
+        'Label gagal dicetak. Coba lagi nanti.',
       );
     }
   }

@@ -5,6 +5,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'activity_log.dart';
 import 'advanced_settings.dart';
+import 'debts.dart';
 import 'kitchen.dart';
 import 'pos.dart';
 import 'printer_settings.dart';
@@ -36,6 +37,11 @@ class MorePage extends ConsumerWidget {
       (Icons.soup_kitchen, 'Dapur', () => const KitchenPage()),
       (Icons.inventory_2, 'Kelola Produk', () => ProductsPage(lang: lang)),
       (Icons.people, tr('customers'), () => CustomersPage(lang: lang)),
+      (
+        Icons.account_balance_wallet,
+        'Hutang Pelanggan',
+        () => DebtsPage(lang: lang),
+      ),
       (Icons.inventory_2_outlined, tr('stock'), () => StockPage(lang: lang)),
       (Icons.fact_check, 'Opname dan Transfer', () => const StockToolsPage()),
       (Icons.bar_chart, tr('reports'), () => ReportsPage(lang: lang)),

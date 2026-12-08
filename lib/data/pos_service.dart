@@ -1,6 +1,7 @@
 import '../core/auth_logic.dart';
 import '../core/cart.dart';
 import '../core/permissions.dart';
+import '../core/plain_text.dart';
 import 'store.dart';
 
 /// Data service over the local database: suppliers, purchases,
@@ -611,6 +612,7 @@ class PosService {
     int promoDiscountMinor = 0,
     String? voucherId,
     int voucherAmount = 0,
+    DateTime? debtDueDate,
   }) async {
     final allowNegativeRaw = await getSetting('allow_negative_stock');
     final allowNegative = allowNegativeRaw == '1' || allowNegativeRaw == 'true';
@@ -732,6 +734,24 @@ class PosService {
         'reference': pay['reference'],
         'paid_at': nowIso(),
       });
+    }
+    if (debtDueDate != null) {
+      if (customerId == null) {
+        throw Exception('Pilih pelanggan dulu untuk hutang.');
+      }
+      final remainder = totals.total - paid;
+      if (remainder > 0) {
+        await _store.insert('debts', {
+          'id': newId(),
+          'customer_id': customerId,
+          'order_id': orderId,
+          'total_minor': remainder,
+          'paid_minor': 0,
+          'due_date': dateOnlyIso(debtDueDate),
+          'status': 'open',
+          'created_at': nowIso(),
+        });
+      }
     }
     if (customerId != null) {
       final cust = await _store.byId('customers', customerId);
@@ -1262,15 +1282,21 @@ class PosService {
   }
 
   Future<Map<String, dynamic>> debtSummary() async {
+    // Customer debt comes from the debts table: the sum still
+    // owed on open debts. The customers.debt_minor column is
+    // legacy and nothing maintains it, so it is not read here.
     var customerDebt = 0;
-    var customersWithDebt = 0;
-    for (final customer in await _store.list('customers')) {
-      final debt = intVal(customer['debt_minor']);
-      if (debt > 0) {
-        customerDebt += debt;
-        customersWithDebt++;
-      }
+    final customersWithDebt = <String>{};
+    for (final debt in await _store.list('debts')) {
+      if (debt['status'] != 'open') continue;
+      final remaining =
+          intVal(debt['total_minor']) - intVal(debt['paid_minor']);
+      if (remaining <= 0) continue;
+      customerDebt += remaining;
+      final customerId = debt['customer_id'];
+      if (customerId is String) customersWithDebt.add(customerId);
     }
+    final customersWithDebtCount = customersWithDebt.length;
     var supplierDebt = 0;
     var suppliersWithDebt = 0;
     for (final supplier in await suppliers()) {
@@ -1286,7 +1312,7 @@ class PosService {
     }
     return {
       'customerDebt': customerDebt,
-      'customersWithDebt': customersWithDebt,
+      'customersWithDebt': customersWithDebtCount,
       'supplierDebt': supplierDebt,
       'suppliersWithDebt': suppliersWithDebt,
       'expenses': expenses,

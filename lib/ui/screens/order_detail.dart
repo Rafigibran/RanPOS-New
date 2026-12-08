@@ -4,6 +4,7 @@ import '../../core/l10n.dart';
 import '../../core/permissions.dart';
 import '../../core/plain_text.dart';
 import '../../core/money.dart';
+import '../../data/repository.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -126,6 +127,11 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
               final it = await r.orderItems(widget.orderId);
               final pay = await r.paymentsFor(widget.orderId);
               if (!context.mounted) return;
+              final debt = await r.debtForOrder(widget.orderId);
+              final remaining = debt == null || debt['status'] != 'open'
+                  ? 0
+                  : debtRemaining(debt);
+              if (!context.mounted) return;
               final settings = await r.allSettings();
               if (!context.mounted) return;
               await showReceiptDialog(
@@ -139,6 +145,7 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
                 symbol: symbol,
                 dateFormat: settings['date_format'] ?? 'dd/mm/yyyy',
                 numberFormat: settings['number_format'] ?? 'id',
+                debtRemaining: remaining,
               );
             },
           ),

@@ -7,6 +7,21 @@ import 'store.dart';
 /// columns are stored as 0/1 and converted by [normalizeRow] and
 /// [denormalizeRow] so the rest of the app keeps using 0/1 row
 /// maps exactly as before.
+/// Current schema version. Version 2 added the debts,
+/// debt_payments, and reservations tables. Every statement in
+/// [localSchemaStatements] uses IF NOT EXISTS, so an upgrade
+/// simply re-runs them: tables the phone already has are left
+/// alone, missing ones are created, and no row is touched.
+const int localSchemaVersion = 2;
+
+/// Runs every schema statement. Used for both fresh installs
+/// and upgrades.
+Future<void> createLocalSchema(Database db) async {
+  for (final statement in localSchemaStatements) {
+    await db.execute(statement);
+  }
+}
+
 class SqliteStore implements DataStore {
   static Database? _shared;
   static Future<Database>? _opening;
@@ -36,10 +51,11 @@ class SqliteStore implements DataStore {
     final dir = await getDatabasesPath();
     return openDatabase(
       '$dir/ranpos.db',
-      version: 1,
-      onCreate: (db, _) async {
-        for (final statement in localSchemaStatements) {
-          await db.execute(statement);
+      version: localSchemaVersion,
+      onCreate: (db, _) => createLocalSchema(db),
+      onUpgrade: (db, oldVersion, _) async {
+        if (oldVersion < localSchemaVersion) {
+          await createLocalSchema(db);
         }
       },
     );

@@ -440,6 +440,7 @@ class _PosPageState extends ConsumerState<PosPage> {
         .toList();
     final parts = <Map<String, dynamic>>[];
     var cashGiven = 0;
+    DateTime? debtDueDate;
     if (!mounted) return;
     final paid = await showDialog<int?>(
       context: context,
@@ -448,15 +449,18 @@ class _PosPageState extends ConsumerState<PosPage> {
         code: code,
         symbol: symbol,
         methods: methods.isEmpty ? ['cash'] : methods,
-        onParts: (p, cash) {
+        hasCustomer: _customerId != null,
+        onParts: (p, cash, due) {
           parts
             ..clear()
             ..addAll(p);
           cashGiven = cash;
+          debtDueDate = due;
         },
       ),
     );
-    if (paid == null || parts.isEmpty) return;
+    if (paid == null) return;
+    if (parts.isEmpty && debtDueDate == null) return;
     try {
       final lines = _cart.values.map((l) {
         final m = _meta[l.itemId]!;
@@ -489,6 +493,7 @@ class _PosPageState extends ConsumerState<PosPage> {
             promoDiscountMinor: _promoDiscountMinor,
             voucherId: _voucherId,
             voucherAmount: _voucherAmount,
+            debtDueDate: debtDueDate,
             cashierName:
                 ref.read(currentSessionProvider)?.name ??
                 ref.read(staffSessionProvider)?['name'] ??
@@ -510,6 +515,7 @@ class _PosPageState extends ConsumerState<PosPage> {
           content: Text(
             'Transaksi tersimpan.'
             '${change > 0 ? ' Kembalian: ${formatMoney(change, code, symbol)}.' : ''}'
+            '${debtDueDate != null ? ' Sisa pembayaran dicatat sebagai hutang, jatuh tempo ${formatDateText(debtDueDate!, 'dd/mm/yyyy')}.' : ''}'
             ' Struk tersedia dari halaman Pesanan.',
           ),
           actions: [
@@ -1291,12 +1297,19 @@ class _PaymentDialog extends StatefulWidget {
   final String code;
   final String symbol;
   final List<String> methods;
-  final void Function(List<Map<String, dynamic>> parts, int cashGiven) onParts;
+  final bool hasCustomer;
+  final void Function(
+    List<Map<String, dynamic>> parts,
+    int cashGiven,
+    DateTime? debtDueDate,
+  )
+  onParts;
   const _PaymentDialog({
     required this.total,
     required this.code,
     required this.symbol,
     required this.methods,
+    required this.hasCustomer,
     required this.onParts,
   });
   @override
@@ -1309,6 +1322,9 @@ class _PaymentDialogState extends State<_PaymentDialog> {
   final _cash = TextEditingController();
   final _ref = TextEditingController();
   final List<Map<String, dynamic>> _parts = [];
+  bool _payAsDebt = false;
+  DateTime _dueDate = DateTime.now().add(const Duration(days: 14));
+  String? _error;
 
   int get _paid => _parts.fold(0, (a, p) => a + (p['amount_minor'] as int));
 
@@ -1382,22 +1398,45 @@ class _PaymentDialogState extends State<_PaymentDialog> {
               ),
             ],
             const SizedBox(height: 8),
-            for (final p in _parts)
+            for (var i = 0; i < _parts.length; i++)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text('${p['method']}'),
-                trailing: Text(
-                  formatMoney(
-                    p['amount_minor'] as int,
-                    widget.code,
-                    widget.symbol,
-                  ),
+                title: Text(_methodLabel(_parts[i]['method'] as String)),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      formatMoney(
+                        _parts[i]['amount_minor'] as int,
+                        widget.code,
+                        widget.symbol,
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline, size: 20),
+                      tooltip: 'Hapus bagian',
+                      onPressed: () => setState(() {
+                        _parts.removeAt(i);
+                        _error = null;
+                      }),
+                    ),
+                  ],
                 ),
               ),
             TextButton.icon(
               onPressed: () {
                 final amt = parseIntInput(_amount.text);
-                if (amt <= 0) return;
+                if (amt <= 0) {
+                  setState(() => _error = 'Jumlah harus lebih dari nol.');
+                  return;
+                }
+                if (amt > remaining) {
+                  setState(
+                    () => _error =
+                        'Jumlah melebihi sisa ${formatMoney(remaining, widget.code, widget.symbol)}.',
+                  );
+                  return;
+                }
                 setState(() {
                   _parts.add({
                     'method': _method,
@@ -1408,11 +1447,62 @@ class _PaymentDialogState extends State<_PaymentDialog> {
                   });
                   _amount.clear();
                   _ref.clear();
+                  _error = null;
                 });
               },
               icon: const Icon(Icons.add),
               label: const Text('Tambah metode (split payment)'),
             ),
+            if (remaining > 0) ...[
+              const SizedBox(height: 4),
+              if (widget.hasCustomer)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Sisanya menjadi hutang'),
+                  subtitle: Text(
+                    'Sisa ${formatMoney(remaining, widget.code, widget.symbol)} dicatat sebagai hutang pelanggan.',
+                  ),
+                  value: _payAsDebt,
+                  onChanged: (v) => setState(() => _payAsDebt = v ?? false),
+                )
+              else
+                Text(
+                  'Pilih pelanggan di kasir untuk mengaktifkan hutang.',
+                  style: TextStyle(
+                    color: RanTheme.mutedOf(context),
+                    fontSize: 12,
+                  ),
+                ),
+              if (_payAsDebt && widget.hasCustomer)
+                Row(
+                  children: [
+                    const Text('Jatuh tempo: '),
+                    TextButton(
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: context,
+                          firstDate: DateTime.now(),
+                          lastDate: DateTime.now().add(
+                            const Duration(days: 365),
+                          ),
+                          initialDate: _dueDate,
+                        );
+                        if (picked != null) {
+                          setState(() => _dueDate = picked);
+                        }
+                      },
+                      child: Text(formatDateText(_dueDate, 'dd/mm/yyyy')),
+                    ),
+                  ],
+                ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                _error!,
+                style: TextStyle(color: RanTheme.dangerOf(context)),
+              ),
+            ],
             Text(
               'QRIS, transfer, dan kartu dicatat di sini. Periksa bukti pembayaran sebelum menutup transaksi.',
               style: TextStyle(color: RanTheme.mutedOf(context), fontSize: 12),
@@ -1426,13 +1516,45 @@ class _PaymentDialogState extends State<_PaymentDialog> {
           child: const Text('Batal'),
         ),
         ElevatedButton(
-          onPressed: _parts.isEmpty
+          onPressed: _parts.isEmpty && !(_payAsDebt && widget.hasCustomer)
               ? null
               : () {
-                  widget.onParts(List.of(_parts), cashGiven);
+                  final amounts = [
+                    for (final p in _parts) p['amount_minor'] as int,
+                  ];
+                  final String? error;
+                  if (_payAsDebt && widget.hasCustomer) {
+                    error = _paid > widget.total
+                        ? 'Jumlah pembayaran melebihi total.'
+                        : null;
+                  } else {
+                    error = paymentPartsError(
+                      total: widget.total,
+                      parts: amounts,
+                      hasCustomer: widget.hasCustomer,
+                      payRemainderAsDebt: false,
+                    );
+                  }
+                  if (error != null) {
+                    setState(() => _error = error);
+                    return;
+                  }
+                  widget.onParts(
+                    List.of(_parts),
+                    cashGiven,
+                    _payAsDebt && _paid < widget.total ? _dueDate : null,
+                  );
                   Navigator.pop(context, _paid);
                 },
-          child: Text(_paid >= widget.total ? 'Bayar Lunas' : 'Bayar Sebagian'),
+          child: Text(
+            _paid >= widget.total
+                ? 'Bayar Lunas'
+                : (_payAsDebt && widget.hasCustomer
+                      ? (_parts.isEmpty
+                            ? 'Simpan sebagai hutang'
+                            : 'Bayar Sebagian dan Hutang')
+                      : 'Bayar Sebagian'),
+          ),
         ),
       ],
     );

@@ -84,6 +84,8 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
           pos.debtSummary(),
           pos.slowSellers(),
           pos.purchaseSummaryBySupplier(),
+          repo.topProducts(from: from, to: to),
+          repo.salesByHour(from: from, to: to),
         ]),
         builder: (context, snap) {
           if (!snap.hasData) {
@@ -95,6 +97,12 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
           final debt = snap.data![3] as Map<String, dynamic>;
           final slow = snap.data![4] as List<Map<String, dynamic>>;
           final bySupplier = snap.data![5] as List<Map<String, dynamic>>;
+          final topProducts = snap.data![6] as List<Map<String, dynamic>>;
+          final byHour = snap.data![7] as List<Map<String, dynamic>>;
+          final maxHourRevenue = byHour.fold<int>(
+            0,
+            (m, row) => (row['revenue'] as int) > m ? row['revenue'] as int : m,
+          );
           final revenue = r['revenue'] as int;
           final count = r['orders'] as int;
           final avg = count == 0 ? 0 : revenue ~/ count;
@@ -359,6 +367,113 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                           Text('Terjual ${row['qty']}'),
                         ],
                       ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Produk terlaris',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                ),
+                const SizedBox(height: 8),
+                if (topProducts.isEmpty)
+                  Text(
+                    'Belum ada penjualan pada periode ini.',
+                    style: TextStyle(color: RanTheme.mutedOf(context)),
+                  ),
+                for (var i = 0; i < topProducts.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: RanCard(
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 28,
+                            child: Text(
+                              '${i + 1}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              topProducts[i]['name'] as String,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          Text('x${topProducts[i]['qty']}'),
+                          const SizedBox(width: 12),
+                          MoneyText(
+                            topProducts[i]['value'] as int,
+                            code: code,
+                            symbol: symbol,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Jam ramai',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Berdasarkan jam pesanan dibuat, dari pesanan yang tidak dibatalkan.',
+                  style: TextStyle(
+                    color: RanTheme.mutedOf(context),
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (byHour.every((row) => (row['orders'] as int) == 0))
+                  Text(
+                    'Belum ada pesanan pada periode ini.',
+                    style: TextStyle(color: RanTheme.mutedOf(context)),
+                  ),
+                for (final row in byHour)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 44,
+                          child: Text(
+                            '${(row['hour'] as int).toString().padLeft(2, '0')}:00',
+                          ),
+                        ),
+                        Expanded(
+                          child: Container(
+                            height: 10,
+                            decoration: BoxDecoration(
+                              color: RanTheme.tileTintOf(context),
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: FractionallySizedBox(
+                              alignment: Alignment.centerLeft,
+                              widthFactor: maxHourRevenue == 0
+                                  ? 0
+                                  : (row['revenue'] as int) / maxHourRevenue,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: RanTheme.accent,
+                                  borderRadius: BorderRadius.circular(5),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text('${row['orders']} trx'),
+                        const SizedBox(width: 8),
+                        MoneyText(
+                          row['revenue'] as int,
+                          code: code,
+                          symbol: symbol,
+                        ),
+                      ],
                     ),
                   ),
                 const SizedBox(height: 16),

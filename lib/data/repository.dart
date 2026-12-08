@@ -1,4 +1,5 @@
 import '../core/money.dart';
+import '../core/plain_text.dart';
 import 'store.dart';
 
 /// Repository over the local database only. UI never touches the
@@ -7,7 +8,43 @@ import 'store.dart';
 /// is written, and a failure part way through leaves the rows already
 /// written in place. Callers report the failure instead of pretending
 /// the whole operation succeeded. Money is always an integer in the
+/// Money is always an integer in the
 /// smallest unit.
+
+/// Money still owed on a debt row: total minus installments.
+/// Never negative.
+int debtRemaining(Map<String, dynamic> debt) {
+  final remaining = intVal(debt['total_minor']) - intVal(debt['paid_minor']);
+  return remaining < 0 ? 0 : remaining;
+}
+
+/// A debt is overdue when it is still open and its due date
+/// (a calendar date) is before today. Overdue is always
+/// computed, never stored as a separate status.
+bool isDebtOverdue(Map<String, dynamic> debt, DateTime now) {
+  if (debt['status'] != 'open') return false;
+  final due = DateTime.tryParse(debt['due_date'] as String? ?? '');
+  if (due == null) return false;
+  final local = due.toLocal();
+  final dueDay = DateTime(local.year, local.month, local.day);
+  final today = DateTime(now.year, now.month, now.day);
+  return dueDay.isBefore(today);
+}
+
+/// True when two reservations overlap in time. Touching
+/// end to start (one ends exactly when the other begins)
+/// is not an overlap.
+bool reservationsOverlap(
+  DateTime aStart,
+  int aMinutes,
+  DateTime bStart,
+  int bMinutes,
+) {
+  final aEnd = aStart.add(Duration(minutes: aMinutes));
+  final bEnd = bStart.add(Duration(minutes: bMinutes));
+  return aStart.isBefore(bEnd) && bStart.isBefore(aEnd);
+}
+
 class Repository {
   final DataStore _store;
 
@@ -592,8 +629,9 @@ class Repository {
   Future<void> recordPayment(
     String orderId,
     String method,
-    int amountMinor,
-  ) async {
+    int amountMinor, {
+    String? debtNote,
+  }) async {
     final order = await orderById(orderId);
     if (order == null) throw Exception('Pesanan tidak ditemukan.');
     if (order['order_status'] == 'cancelled') {
@@ -617,12 +655,338 @@ class Repository {
       'payment_status': paid >= total ? 'paid' : 'partially_paid',
       'updated_at': nowIso(),
     });
+    await _applyPaymentToOpenDebt(orderId, method, amountMinor, note: debtNote);
     await notify(
       'payment_completed',
       'Pembayaran tercatat',
       'Pembayaran tercatat untuk ${order['display_number']}.',
       orderId,
     );
+  }
+
+  /// Advances the oldest open debt of an order by a payment just
+  /// recorded for that order, and writes the matching installment
+  /// row. The applied amount is capped at the remaining debt, so
+  /// a payment larger than the remainder (for example when items
+  /// were added after the debt was created) never overpays the
+  /// debt. When no open debt exists this does nothing, so paying
+  /// a plain order through this path stays unchanged.
+  Future<void> _applyPaymentToOpenDebt(
+    String orderId,
+    String method,
+    int amountMinor, {
+    String? note,
+  }) async {
+    final debts = await _store.whereEq(
+      'debts',
+      'order_id',
+      orderId,
+      orderBy: 'created_at',
+    );
+    final open = debts.where((d) => d['status'] == 'open').toList();
+    if (open.isEmpty) return;
+    final debt = open.first;
+    final debtId = debt['id'] as String;
+    final total = intVal(debt['total_minor']);
+    final paid = intVal(debt['paid_minor']);
+    final applied = (paid + amountMinor).clamp(0, total) - paid;
+    if (applied <= 0) return;
+    await _store.insert('debt_payments', {
+      'id': newId(),
+      'debt_id': debtId,
+      'amount_minor': applied,
+      'method': method,
+      'note': note,
+      'paid_at': nowIso(),
+      'created_at': nowIso(),
+    });
+    final newPaid = paid + applied;
+    await _store.update('debts', debtId, {
+      'paid_minor': newPaid,
+      'status': newPaid >= total ? 'paid' : 'open',
+    });
+  }
+
+  // ---- debts ----
+  Future<List<Map<String, dynamic>>> debts() async =>
+      _store.list('debts', orderBy: 'created_at', descending: true);
+
+  Future<Map<String, dynamic>?> debtForOrder(String orderId) async {
+    final rows = await _store.whereEq('debts', 'order_id', orderId, limit: 1);
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  /// Debts with the customer name and order number attached,
+  /// newest first.
+  Future<List<Map<String, dynamic>>> debtsWithCustomers() async {
+    final rows = await debts();
+    final customers = await _store.list('customers');
+    final byCustomerId = {for (final c in customers) c['id'] as String: c};
+    final sales = await _store.list('sales');
+    final bySaleId = {for (final s in sales) s['id'] as String: s};
+    return [
+      for (final d in rows)
+        {
+          ...d,
+          'customer_name':
+              byCustomerId[d['customer_id']]?['name'] ?? 'Pelanggan',
+          'display_number': bySaleId[d['order_id']]?['display_number'],
+        },
+    ];
+  }
+
+  Future<List<Map<String, dynamic>>> debtPayments(String debtId) async =>
+      _store.whereEq(
+        'debt_payments',
+        'debt_id',
+        debtId,
+        orderBy: 'paid_at',
+        descending: true,
+      );
+
+  /// Creates the debt left by a credit sale: the part of the
+  /// order total that was not paid at checkout. One open debt
+  /// per order at most.
+  Future<String> createDebt({
+    required String customerId,
+    required String orderId,
+    required int totalMinor,
+    required DateTime dueDate,
+  }) async {
+    if (totalMinor <= 0) {
+      throw Exception('Sisa hutang harus lebih dari nol.');
+    }
+    final customer = await _store.byId('customers', customerId);
+    if (customer == null) throw Exception('Pelanggan tidak ditemukan.');
+    final order = await orderById(orderId);
+    if (order == null) throw Exception('Pesanan tidak ditemukan.');
+    final existing = await debtForOrder(orderId);
+    if (existing != null && existing['status'] == 'open') {
+      throw Exception('Pesanan ini sudah punya hutang yang belum lunas.');
+    }
+    final id = newId();
+    await _store.insert('debts', {
+      'id': id,
+      'customer_id': customerId,
+      'order_id': orderId,
+      'total_minor': totalMinor,
+      'paid_minor': 0,
+      'due_date': dateOnlyIso(dueDate),
+      'status': 'open',
+      'created_at': nowIso(),
+    });
+    return id;
+  }
+
+  /// Records one installment. The installment is also a payment
+  /// on the order itself, so the order flips to paid exactly
+  /// when the debt is settled, and finance reports count the
+  /// money when it actually arrives.
+  Future<void> recordDebtPayment(
+    String debtId, {
+    required int amountMinor,
+    required String method,
+    String? note,
+  }) async {
+    final debt = await _store.byId('debts', debtId);
+    if (debt == null) throw Exception('Hutang tidak ditemukan.');
+    if (debt['status'] != 'open') {
+      throw Exception('Hutang ini sudah lunas.');
+    }
+    if (amountMinor <= 0) {
+      throw Exception('Nominal cicilan harus lebih dari nol.');
+    }
+    if (amountMinor > debtRemaining(debt)) {
+      throw Exception('Cicilan melebihi sisa hutang.');
+    }
+    await recordPayment(
+      debt['order_id'] as String,
+      method,
+      amountMinor,
+      debtNote: note,
+    );
+  }
+
+  // ---- reservations ----
+  Future<List<Map<String, dynamic>>> reservationsForTable(
+    String tableId,
+  ) async {
+    return _store.whereEq(
+      'reservations',
+      'table_id',
+      tableId,
+      orderBy: 'reserved_at',
+    );
+  }
+
+  /// Booked reservations whose start falls today, local date.
+  /// Used for the reserved marker on table cards.
+  Future<List<Map<String, dynamic>>> todaysReservations() async {
+    final now = DateTime.now();
+    final rows = await _store.list('reservations', orderBy: 'reserved_at');
+    return rows.where((r) {
+      if (r['status'] != 'booked') return false;
+      final at = DateTime.tryParse(r['reserved_at'] as String? ?? '');
+      if (at == null) return false;
+      final local = at.toLocal();
+      return local.year == now.year &&
+          local.month == now.month &&
+          local.day == now.day;
+    }).toList();
+  }
+
+  /// Booked or seated reservations from today onward, soonest
+  /// first. Past reservations are not shown: they are history,
+  /// not upcoming work.
+  Future<List<Map<String, dynamic>>> upcomingReservations() async {
+    final now = DateTime.now();
+    final startOfToday = DateTime(now.year, now.month, now.day);
+    final rows = await _store.list('reservations', orderBy: 'reserved_at');
+    return rows.where((r) {
+      if (r['status'] != 'booked' && r['status'] != 'seated') return false;
+      final at = DateTime.tryParse(r['reserved_at'] as String? ?? '');
+      if (at == null) return false;
+      return !at.isBefore(startOfToday);
+    }).toList();
+  }
+
+  /// Creates a reservation after a plain overlap check against
+  /// booked reservations for the same table. Reservations that
+  /// only touch end to start do not conflict.
+  Future<String> createReservation({
+    required String tableId,
+    required String customerName,
+    String? phone,
+    required int partySize,
+    required DateTime reservedAt,
+    int durationMinutes = 120,
+    String? note,
+  }) async {
+    final name = customerName.trim();
+    if (name.isEmpty) throw Exception('Nama pelanggan wajib diisi.');
+    if (partySize <= 0) {
+      throw Exception('Jumlah tamu harus lebih dari nol.');
+    }
+    if (durationMinutes <= 0) {
+      throw Exception('Durasi harus lebih dari nol.');
+    }
+    final table = await _store.byId('tables', tableId);
+    if (table == null) throw Exception('Meja tidak ditemukan.');
+    for (final existing in await reservationsForTable(tableId)) {
+      if (existing['status'] != 'booked') continue;
+      final at = DateTime.tryParse(existing['reserved_at'] as String? ?? '');
+      if (at == null) continue;
+      if (reservationsOverlap(
+        reservedAt,
+        durationMinutes,
+        at,
+        intVal(existing['duration_minutes'], 120),
+      )) {
+        throw Exception('Meja sudah dipesan pada jam tersebut.');
+      }
+    }
+    final id = newId();
+    await _store.insert('reservations', {
+      'id': id,
+      'table_id': tableId,
+      'customer_name': name,
+      'phone': (phone ?? '').trim().isEmpty ? null : phone!.trim(),
+      'party_size': partySize,
+      'reserved_at': reservedAt.toIso8601String(),
+      'duration_minutes': durationMinutes,
+      'status': 'booked',
+      'note': (note ?? '').trim().isEmpty ? null : note!.trim(),
+      'created_at': nowIso(),
+    });
+    return id;
+  }
+
+  Future<void> updateReservationStatus(String id, String status) async {
+    const allowed = ['booked', 'seated', 'cancelled'];
+    if (!allowed.contains(status)) {
+      throw Exception('Status reservasi tidak dikenal.');
+    }
+    final row = await _store.byId('reservations', id);
+    if (row == null) throw Exception('Reservasi tidak ditemukan.');
+    await _store.update('reservations', id, {'status': status});
+  }
+
+  // ---- best sellers and busy hours ----
+  /// Best sellers in the period, from items of non-cancelled
+  /// orders created in the period. Sorted by quantity sold,
+  /// then revenue.
+  Future<List<Map<String, dynamic>>> topProducts({
+    DateTime? from,
+    DateTime? to,
+    int limit = 10,
+  }) async {
+    final sales = await _store.list('sales');
+    final validIds = <String>{};
+    for (final sale in sales) {
+      final id = sale['id'];
+      if (id is! String) continue;
+      if (sale['order_status'] == 'cancelled') continue;
+      if (!_inPeriod(sale['created_at'] as String?, from, to)) continue;
+      validIds.add(id);
+    }
+    final items = await _store.list('sale_items');
+    final totals = <String, Map<String, dynamic>>{};
+    for (final item in items) {
+      final orderId = item['order_id'];
+      if (orderId is! String || !validIds.contains(orderId)) continue;
+      final menuId = item['menu_item_id'] as String?;
+      final name = item['item_name'] as String? ?? '';
+      final key = '${menuId ?? ''}\u0000$name';
+      final qty = intVal(item['quantity']);
+      final value = intVal(item['price_minor']) * qty;
+      final current = totals[key];
+      if (current == null) {
+        totals[key] = {
+          'menu_item_id': menuId,
+          'name': name,
+          'qty': qty,
+          'value': value,
+        };
+      } else {
+        current['qty'] = intVal(current['qty']) + qty;
+        current['value'] = intVal(current['value']) + value;
+      }
+    }
+    final rows = totals.values.toList()
+      ..sort(
+        (a, b) => intVal(b['qty']).compareTo(intVal(a['qty'])) != 0
+            ? intVal(b['qty']).compareTo(intVal(a['qty']))
+            : intVal(b['value']).compareTo(intVal(a['value'])),
+      );
+    return rows.take(limit).toList();
+  }
+
+  /// One bucket per hour of the day (0 to 23, local time of the
+  /// phone), from non-cancelled orders created in the period:
+  /// how many orders started in that hour, and their total
+  /// value. Hours with no orders are kept with zeroes so the
+  /// chart always shows the full day.
+  Future<List<Map<String, dynamic>>> salesByHour({
+    DateTime? from,
+    DateTime? to,
+  }) async {
+    final buckets = List.generate(
+      24,
+      (hour) => {'hour': hour, 'orders': 0, 'revenue': 0},
+    );
+    final sales = await _store.list('sales');
+    for (final sale in sales) {
+      if (sale['order_status'] == 'cancelled') continue;
+      final created = sale['created_at'] as String?;
+      if (!_inPeriod(created, from, to)) continue;
+      final at = DateTime.tryParse(created ?? '');
+      if (at == null) continue;
+      final bucket = buckets[at.toLocal().hour];
+      bucket['orders'] = intVal(bucket['orders']) + 1;
+      bucket['revenue'] =
+          intVal(bucket['revenue']) + intVal(sale['total_minor']);
+    }
+    return buckets;
   }
 
   // ---- reports ----

@@ -7,6 +7,7 @@ import '../../core/money.dart';
 import '../../core/permissions.dart';
 import '../../data/store.dart';
 import '../../data/exports.dart';
+import '../../data/printer_service.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -609,6 +610,23 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
     }
   }
 
+  Future<void> _printLabel(Map<String, dynamic> item) async {
+    final repo = ref.read(repoProvider);
+    final biz = await repo.business();
+    final code = biz?['currency_code'] as String? ?? 'IDR';
+    final symbol = biz?['currency_symbol'] as String? ?? 'Rp';
+    final settings = await repo.allSettings();
+    final result = await BluetoothPrinterService().printProductLabel(
+      name: item['name'] as String? ?? '',
+      priceMinor: intVal(item['price_minor']),
+      code: code,
+      symbol: symbol,
+      barcode: item['barcode'] as String?,
+      numberFormat: settings['number_format'] ?? 'id',
+    );
+    if (mounted) showPlainMessage(context, result.message);
+  }
+
   Future<void> _duplicate(Map<String, dynamic> it) async {
     final copy = Map<String, dynamic>.from(it)
       ..['id'] = newId()
@@ -882,6 +900,14 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
                                     Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
+                                        IconButton(
+                                          icon: const Icon(
+                                            Icons.print,
+                                            size: 18,
+                                          ),
+                                          tooltip: 'Cetak label',
+                                          onPressed: () => _printLabel(it),
+                                        ),
                                         IconButton(
                                           icon: const Icon(
                                             Icons.restaurant_menu,

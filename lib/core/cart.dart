@@ -187,3 +187,31 @@ bool isValidSplit(List<int> parts, int total, {bool allowPartial = true}) {
   if (!allowPartial && sum < total) return false;
   return sum > 0;
 }
+
+/// Validates the parts of a payment dialog before checkout.
+/// Returns null when the parts may be saved, otherwise a plain
+/// message telling the cashier what to fix. Overpayment is
+/// never allowed. A shortfall is allowed only when the rest is
+/// recorded as a debt, which needs a customer.
+String? paymentPartsError({
+  required int total,
+  required List<int> parts,
+  required bool hasCustomer,
+  required bool payRemainderAsDebt,
+}) {
+  if (parts.isEmpty) return 'Tambahkan dulu metode pembayaran.';
+  if (parts.any((p) => p <= 0)) {
+    return 'Setiap bagian harus lebih dari nol.';
+  }
+  final paid = parts.fold(0, (a, b) => a + b);
+  if (paid > total) return 'Jumlah pembayaran melebihi total.';
+  if (paid < total) {
+    if (!hasCustomer) {
+      return 'Sisa pembayaran belum lunas. Pilih pelanggan di kasir untuk hutang, atau lengkapi pembayarannya.';
+    }
+    if (!payRemainderAsDebt) {
+      return 'Sisa pembayaran belum lunas. Centang hutang untuk sisanya, atau lengkapi pembayarannya.';
+    }
+  }
+  return null;
+}

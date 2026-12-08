@@ -180,6 +180,246 @@ class _TablesPageState extends ConsumerState<TablesPage> {
     }
   }
 
+  Future<List<Map<String, dynamic>>> _upcomingFor(String tableId) async {
+    final repo = ref.read(repoProvider);
+    final all = await repo.reservationsForTable(tableId);
+    final now = DateTime.now();
+    final startOfToday = DateTime(now.year, now.month, now.day);
+    return all.where((r) {
+      if (r['status'] == 'cancelled') return false;
+      final at = DateTime.tryParse(r['reserved_at'] as String? ?? '');
+      return at != null && !at.isBefore(startOfToday);
+    }).toList();
+  }
+
+  Future<void> _reservationsDialog(Map<String, dynamic> table) async {
+    var upcoming = await _upcomingFor(table['id'] as String);
+    if (!mounted) return;
+    final repo = ref.read(repoProvider);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text('Reservasi ${table['label']}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (upcoming.isEmpty)
+                  const Text('Belum ada reservasi mendatang.'),
+                for (final r in upcoming)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(r['customer_name'] as String),
+                    subtitle: Text(
+                      '${formatDateText(DateTime.tryParse(r['reserved_at'] as String? ?? '') ?? DateTime.now(), 'dd/mm/yyyy')} '
+                      '${formatClock(DateTime.tryParse(r['reserved_at'] as String? ?? '') ?? DateTime.now())} • '
+                      '${r['party_size']} tamu • ${r['status'] == 'seated' ? 'Sudah duduk' : 'Dipesan'}',
+                    ),
+                    trailing: r['status'] == 'booked'
+                        ? Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TextButton(
+                                onPressed: () async {
+                                  await repo.updateReservationStatus(
+                                    r['id'] as String,
+                                    'seated',
+                                  );
+                                  upcoming = await _upcomingFor(
+                                    table['id'] as String,
+                                  );
+                                  setDlg(() {});
+                                },
+                                child: const Text('Duduki'),
+                              ),
+                              TextButton(
+                                onPressed: () async {
+                                  final ok = await confirmAction(
+                                    ctx,
+                                    title: 'Batalkan reservasi?',
+                                    message:
+                                        'Reservasi ${r['customer_name']} akan dibatalkan.',
+                                    confirmLabel: 'Ya, batalkan',
+                                  );
+                                  if (!ok) return;
+                                  await repo.updateReservationStatus(
+                                    r['id'] as String,
+                                    'cancelled',
+                                  );
+                                  upcoming = await _upcomingFor(
+                                    table['id'] as String,
+                                  );
+                                  setDlg(() {});
+                                },
+                                child: const Text('Batalkan'),
+                              ),
+                            ],
+                          )
+                        : null,
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(tr('cancel')),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                final created = await _reservationFormDialog(table);
+                if (created && mounted) {
+                  await _reservationsDialog(table);
+                }
+              },
+              child: const Text('Tambah reservasi'),
+            ),
+          ],
+        ),
+      ),
+    );
+    _refresh();
+    setState(() {});
+  }
+
+  Future<bool> _reservationFormDialog(Map<String, dynamic> table) async {
+    final nameCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final partyCtrl = TextEditingController(
+      text: '${table['capacity'] as int? ?? 4}',
+    );
+    final durationCtrl = TextEditingController(text: '120');
+    final noteCtrl = TextEditingController();
+    var date = DateTime.now();
+    var time = TimeOfDay.now();
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text('Reservasi ${table['label']}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Nama pelanggan',
+                  ),
+                  autofocus: true,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'Telepon (opsional)',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: partyCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Jumlah tamu'),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextButton(
+                        onPressed: () async {
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            firstDate: DateTime.now(),
+                            lastDate: DateTime.now().add(
+                              const Duration(days: 90),
+                            ),
+                            initialDate: date,
+                          );
+                          if (picked != null) setDlg(() => date = picked);
+                        },
+                        child: Text(formatDateText(date, 'dd/mm/yyyy')),
+                      ),
+                    ),
+                    Expanded(
+                      child: TextButton(
+                        onPressed: () async {
+                          final picked = await showTimePicker(
+                            context: ctx,
+                            initialTime: time,
+                          );
+                          if (picked != null) setDlg(() => time = picked);
+                        },
+                        child: Text(time.format(ctx)),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: durationCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Durasi (menit)',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: noteCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Catatan (opsional)',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                try {
+                  await ref
+                      .read(repoProvider)
+                      .createReservation(
+                        tableId: table['id'] as String,
+                        customerName: nameCtrl.text,
+                        phone: phoneCtrl.text,
+                        partySize: parseIntInput(partyCtrl.text),
+                        reservedAt: DateTime(
+                          date.year,
+                          date.month,
+                          date.day,
+                          time.hour,
+                          time.minute,
+                        ),
+                        durationMinutes: parseIntInput(durationCtrl.text),
+                        note: noteCtrl.text,
+                      );
+                } catch (e) {
+                  _snack(cleanUserMessage(e));
+                  return;
+                }
+                if (ctx.mounted) Navigator.pop(ctx, true);
+              },
+              child: const Text('Simpan'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (created == true) {
+      _snack('Reservasi tersimpan.');
+      _refresh();
+      setState(() {});
+    }
+    return created == true;
+  }
+
   Future<void> _tableOptions(
     Map<String, dynamic> table,
     List<Map<String, dynamic>> floors,
@@ -214,6 +454,10 @@ class _TablesPageState extends ConsumerState<TablesPage> {
               child: const Text('Pisah tagihan'),
             ),
           ],
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'reservasi'),
+            child: const Text('Reservasi'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, 'edit'),
             child: Text(tr('edit')),
@@ -250,6 +494,8 @@ class _TablesPageState extends ConsumerState<TablesPage> {
       await _mergeOrder(table, openOrder);
     } else if (choice == 'split' && openOrder != null) {
       await _splitOrder(openOrder);
+    } else if (choice == 'reservasi') {
+      await _reservationsDialog(table);
     } else if (choice == 'edit') {
       await _tableDialog(table: table, floors: floors);
     } else if (choice == 'delete') {
@@ -461,6 +707,7 @@ class _TablesPageState extends ConsumerState<TablesPage> {
         repo.floors(),
         repo.tables(),
         repo.occupiedTableIds(),
+        repo.todaysReservations(),
       ]),
       builder: (context, snap) {
         if (!snap.hasData) {
@@ -469,6 +716,8 @@ class _TablesPageState extends ConsumerState<TablesPage> {
         final floors = snap.data![0] as List<Map<String, dynamic>>;
         final tables = snap.data![1] as List<Map<String, dynamic>>;
         final occupied = snap.data![2] as Set<String>;
+        final todays = snap.data![3] as List<Map<String, dynamic>>;
+        final reservedIds = {for (final r in todays) r['table_id'] as String};
         final floorIds = floors.map((f) => f['id'] as String).toSet();
         final floor = (_floorId != null && floorIds.contains(_floorId))
             ? _floorId
@@ -580,6 +829,8 @@ class _TablesPageState extends ConsumerState<TablesPage> {
                           itemBuilder: (context, i) {
                             final t = shown[i];
                             final occ = occupied.contains(t['id']);
+                            final reserved =
+                                !occ && reservedIds.contains(t['id']);
                             return RanCard(
                               onTap: () => _tableOptions(t, floors, occ),
                               padding: const EdgeInsets.all(10),
@@ -591,7 +842,9 @@ class _TablesPageState extends ConsumerState<TablesPage> {
                                     Icons.table_restaurant,
                                     color: occ
                                         ? RanTheme.accent
-                                        : RanTheme.blue,
+                                        : (reserved
+                                              ? RanTheme.warningOf(context)
+                                              : RanTheme.blue),
                                     size: 26,
                                   ),
                                   const SizedBox(height: 6),
@@ -604,14 +857,20 @@ class _TablesPageState extends ConsumerState<TablesPage> {
                                     ),
                                   ),
                                   Text(
-                                    occ ? tr('occupied') : tr('available'),
+                                    occ
+                                        ? tr('occupied')
+                                        : (reserved
+                                              ? tr('reserved')
+                                              : tr('available')),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       fontSize: 11,
                                       color: occ
                                           ? RanTheme.accent
-                                          : RanTheme.blue,
+                                          : (reserved
+                                                ? RanTheme.warningOf(context)
+                                                : RanTheme.blue),
                                     ),
                                   ),
                                   Text(

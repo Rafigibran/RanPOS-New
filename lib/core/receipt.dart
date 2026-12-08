@@ -9,6 +9,17 @@
 
 import 'money.dart';
 
+/// Display label for a stored payment method code. Both
+/// spellings of cash found in stored rows are covered.
+String paymentMethodLabel(String method) => switch (method) {
+  'cash' || 'tunai' => 'Tunai',
+  'qris' => 'QRIS',
+  'transfer' => 'Transfer Bank',
+  'card' || 'kartu' => 'Kartu',
+  'ewallet' => 'E-Wallet',
+  _ => method,
+};
+
 /// Formats a date and time with the date-format setting from
 /// Settings ('dd/mm/yyyy', 'mm/dd/yyyy', 'yyyy-mm-dd'). The time
 /// part is always 24-hour HH:mm. Unknown values fall back to
@@ -47,6 +58,7 @@ String buildReceiptText({
   String footer = 'Terima kasih.',
   String currencyCode = 'IDR',
   String numberFormat = 'id',
+  int debtRemaining = 0,
 }) {
   String m(int v) =>
       formatMoneyWithStyle(v, currencyCode, currencySymbol, numberFormat);
@@ -70,8 +82,9 @@ String buildReceiptText({
   if (tax > 0) b.writeln('Pajak: ${m(tax)}');
   b.writeln('TOTAL: ${m(total)}');
   for (final p in payments) {
-    b.writeln('${p.method}: ${m(p.amount)}');
+    b.writeln('${paymentMethodLabel(p.method)}: ${m(p.amount)}');
   }
+  if (debtRemaining > 0) b.writeln('Sisa hutang: ${m(debtRemaining)}');
   if (changeDue > 0) b.writeln('Kembalian: ${m(changeDue)}');
   b.writeln(footer);
   return b.toString();

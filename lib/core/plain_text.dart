@@ -93,3 +93,8 @@ String formatDateText(DateTime date, String format) {
 
 String formatClock(DateTime date) =>
     '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+
+/// ISO calendar date only, 'yyyy-MM-dd', for due dates and other
+/// day-granularity values stored as TEXT.
+String dateOnlyIso(DateTime date) =>
+    '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';

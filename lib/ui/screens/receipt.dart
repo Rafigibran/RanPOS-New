@@ -51,6 +51,7 @@ Future<void> showReceiptDialog(
   required String symbol,
   String dateFormat = 'dd/mm/yyyy',
   String numberFormat = 'id',
+  int debtRemaining = 0,
 }) {
   String tr(String k) => L.t(lang, k);
   final confirmed = payments.where((p) => p['status'] == 'confirmed').toList();
@@ -182,9 +183,10 @@ Future<void> showReceiptDialog(
               const SizedBox(height: 8),
               for (final p in confirmed)
                 line(
-                  '${tr('paymentMethod')}: ${(p['method'] as String) == 'cash' ? tr('cash') : tr('card')}',
+                  paymentMethodLabel(p['method'] as String),
                   m(p['amount_minor'] as int),
                 ),
+              if (debtRemaining > 0) line('Sisa hutang', m(debtRemaining)),
               if (change > 0) line(tr('change'), m(change)),
               if (confirmed.isEmpty) line(tr('paymentStatus'), tr('unpaid')),
               const SizedBox(height: 8),
@@ -220,6 +222,8 @@ Future<void> showReceiptDialog(
                         dateStr: dateStr,
                         numberFormat: numberFormat,
                         logoPath: logoPath,
+                        payments: confirmed,
+                        debtRemaining: debtRemaining,
                       );
                       await SharePlus.instance.share(
                         ShareParams(
@@ -269,6 +273,7 @@ Future<void> showReceiptDialog(
                         ],
                         changeDue: change,
                         currencySymbol: symbol,
+                        debtRemaining: debtRemaining,
                       );
                       final uri = Uri.parse(
                         'https://wa.me/?text=${Uri.encodeComponent(text)}',
@@ -319,6 +324,7 @@ Future<void> showReceiptDialog(
                         ],
                         changeDue: change,
                         currencySymbol: symbol,
+                        debtRemaining: debtRemaining,
                       );
                       final result = await BluetoothPrinterService()
                           .printReceiptText(text);

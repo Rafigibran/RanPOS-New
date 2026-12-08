@@ -1,6 +1,6 @@
 # RanPOS
 
-Point of sale, built with Flutter for Android. Version `2.6.3+29`:
+Point of sale, built with Flutter for Android. Version `2.7.0+30`:
 fully offline, no plans, no ads, no server, no login. All business data is
 stored in a local SQLite database on the phone, every feature is
 open, and the design is modern iOS-style frosted glass, dark by
@@ -14,7 +14,7 @@ bright rim, large rounded corners, translucent app bars and a
 frosted bottom bar, in light and dark mode. No reference asset
 was copied; the code is original.
 
-## What works (v2.6.3)
+## What works (v2.7.0)
 
 - Dashboard: daily, weekly and monthly revenue, transaction count,
   profit and turnover, sales chart data from real sales, best
@@ -80,7 +80,40 @@ was copied; the code is original.
   customers, debt, expenses from cash movements, CSV export,
   Excel export for transactions, PDF export for finance
   reports and receipts, combined dashboard and combined
-  reports for all outlets.
+  reports for all outlets. Best sellers (top 10 by quantity
+  sold) and busy hours (24 hour buckets by order creation
+  hour) follow the selected period and ignore cancelled
+  orders.
+- Customer debts: a sale can be paid in full, in part, or
+  fully on credit. At checkout the cashier adds payment parts
+  (cash, QRIS, transfer, card) and, when a customer is
+  picked, can record the remainder as a debt with a due date
+  (14 days by default, changeable). Overpayment is rejected.
+  A shortfall without a customer is rejected with a plain
+  message. The Hutang Pelanggan screen lists debts per
+  customer with remaining amounts, due dates and overdue
+  state (computed, never stored), records installments, and
+  marks the order paid when the debt is settled. Installments
+  are also order payments, so finance reports count the money
+  when it actually arrives. Receipts show each payment part
+  and the remaining debt. Database schema version 2 adds the
+  debts, debt_payments and reservations tables; phones with
+  the version 1 database gain them on upgrade, and all three
+  tables ride along in backup format version 2.
+- Table reservations: each table can be booked with a name,
+  party size, date, time, duration (120 minutes by default)
+  and an optional note. A new booking that overlaps a booked
+  reservation for the same table is rejected; bookings that
+  only touch end to start are allowed. Tables with a booking
+  today show a reserved marker. Booked reservations can be
+  seated or cancelled with confirmation.
+- Barcode labels: each product card has a print label action
+  that sends the product name, price and barcode number to
+  the saved Bluetooth thermal printer, plus a real Code 128
+  barcode graphic built as ESC/POS bytes when the barcode is
+  printable ASCII of 1 to 30 characters. Products without a
+  barcode print the name and price only. Label printing has
+  not been tested on a real printer.
 - Customers: CRUD, history, total purchases, groups, debt and
   credit limit, loyalty points, points exchanged for vouchers
   that really reduce the sale total, debt payment with history.
